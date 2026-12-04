@@ -1568,7 +1568,9 @@
             "value": "\"requested\""
           },
           {
-            "kind": "notify"
+            "kind": "notify",
+            "title": "New appointment request",
+            "message": "A customer requested an appointment in the portal. Approve it to schedule it."
           }
         ]
       },
@@ -1649,7 +1651,9 @@
             "value": "\"ready\""
           },
           {
-            "kind": "notify"
+            "kind": "notify",
+            "title": "Your pet is ready for pickup",
+            "message": "The service is finished and your pet is ready. You can come and pick them up."
           }
         ]
       },
@@ -1679,27 +1683,7 @@
         ]
       },
       {
-        "name": "appointment-cancel-requested",
-        "entity": "Appointment",
-        "from": "requested",
-        "to": "cancelled",
-        "trigger": {
-          "kind": "user-action",
-          "action": "cancel"
-        },
-        "actor": "the manager",
-        "permission": "pet_petshopAppointments.cancel",
-        "description": "Cancel an appointment that was requested and will not happen, with the reason.",
-        "effects": [
-          {
-            "kind": "set-field",
-            "field": "status",
-            "value": "\"cancelled\""
-          }
-        ]
-      },
-      {
-        "name": "appointment-cancel-scheduled",
+        "name": "appointment-cancel",
         "entity": "Appointment",
         "from": "scheduled",
         "to": "cancelled",
@@ -1709,7 +1693,7 @@
         },
         "actor": "the manager",
         "permission": "pet_petshopAppointments.cancel",
-        "description": "Cancel a scheduled appointment that will not happen, with the reason.",
+        "description": "Cancel an appointment that will not happen, with the reason.",
         "effects": [
           {
             "kind": "set-field",
@@ -1750,7 +1734,9 @@
         },
         "effects": [
           {
-            "kind": "notify"
+            "kind": "notify",
+            "title": "Appointment reminder",
+            "message": "This is a reminder of your pet's appointment tomorrow. If you cannot come, please let us know."
           }
         ]
       },
