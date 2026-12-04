@@ -484,7 +484,7 @@ export const PETS_NAV = nav({ screen: PETS, label: label('pet.plural'), icon: 'h
 export const petshopPlugin: AuthoredPlugin = {
   manifest: {
     id: NAMESPACE,
-    version: '3.7.3',
+    version: '3.7.6',
     kernel: '^2.106.0',
     name: label('extension.name'),
     description: label('extension.description'),

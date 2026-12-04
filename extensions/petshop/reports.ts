@@ -88,11 +88,25 @@ const PETS_BY_SPECIES: ReportSpec = {
   v: REPORT_SPEC_VERSION,
   dataset: {
     table: PETS,
-    dimensions: [{ key: 'species', path: 'species', label: label('report.species') }],
+    // The species groups the report; the other three only exist so the drill-down lists the pets —
+    // who they are, whose they are, their breed — instead of repeating the species of the group clicked.
+    dimensions: [
+      { key: 'species', path: 'species', label: label('report.species') },
+      { key: 'name', path: 'name', label: label('pet.field.name') },
+      // Cross the references to their name: the stored value is an id, so the drill-down would
+      // otherwise show the customer's and the breed's record ids.
+      { key: 'customer', path: 'customer.name', label: label('pet.field.customer') },
+      { key: 'breed', path: 'breed.name', label: label('pet.field.breed') },
+    ],
     measures: [{ key: 'pets', op: 'count', label: label('report.pets') }],
   },
   shape: { kind: 'summary', groupBy: [{ dimension: 'species' }], values: ['pets'], grandTotal: true },
-  presentation: { chart: { kind: 'donut', category: 'species', series: ['pets'] } },
+  // Listed in drillDown.columns, the three extra dimensions are shown there and nowhere else — so the
+  // summary stays one row per species while clicking a slice opens the pets behind it.
+  presentation: {
+    chart: { kind: 'donut', category: 'species', series: ['pets'] },
+    drillDown: { columns: ['name', 'customer', 'breed'] },
+  },
 };
 
 /** The report's key is not rewritten on install, so it carries the extension's prefix. */

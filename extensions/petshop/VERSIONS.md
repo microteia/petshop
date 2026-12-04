@@ -12,6 +12,18 @@ Each entry matches `manifest.version` in `plugin.ts`. The newest one goes on top
 - What a person will notice, in one plain sentence.
 -->
 
+#### [3.7.6] — 2026-12-04
+
+- The "Pets by species" drill-down now shows the owner's and breed's names instead of their internal ids.
+
+#### [3.7.5] — 2026-12-04
+
+- Clicking a slice of the "Pets by species" report now lists the pets behind it — their name, owner and breed — instead of repeating the species.
+
+#### [3.7.4] — 2026-12-04
+
+- No change to how the extension works — this release only brings its design model up to date with what it already does.
+
 #### [3.7.3] — 2026-11-10
 
 - Weighings in a pet's Weight history show their date and weight instead of "Untitled".

@@ -60,8 +60,7 @@
       ],
       "transitions": [
         "appointment-approve",
-        "appointment-cancel-requested",
-        "appointment-cancel-scheduled",
+        "appointment-cancel",
         "appointment-check-in",
         "appointment-confirm",
         "appointment-finish",
