@@ -6,12 +6,12 @@
 | | |
 |---|---|
 | Installation | demo |
-| Platform version | 9.222.0 |
-| Extension contract | 2.106.0 |
+| Platform version | 9.308.0 |
+| Extension contract | 2.160.0 |
 | Console required | 2.1.0 or newer |
 | Functions region | southamerica-east1 |
-| Cloud Functions | 80 baseline, 6 claimed by extensions |
-| Authoring SDK | 9.222.0 |
+| Cloud Functions | 110 baseline, 8 claimed by extensions |
+| Authoring SDK | 9.308.0 |
 
 ## 1. What lives where, and why
 
@@ -67,6 +67,42 @@ Two things follow, and both are deliberate:
 
 `deploy` refuses a package that contributes to nothing which works before sign-in, rather than stamping
 it: it would load with no effect, and you would believe it was live.
+
+### The product identity
+
+An installation is usually one product — legal practice, energy bills — and the people who sign in are
+entering that product, not the platform underneath. The `brand:` block of `microteia.yaml` says what
+it is called and how it looks, and `deploy` stamps it into the site:
+
+| Field | Where it shows |
+|---|---|
+| `name` | sign-in screen, top of the menu, browser tab, link previews. **Empty: the whole block is off** |
+| `tagline` | under the name, at the top of the menu |
+| `description` | the sentence on the sign-in screen and in link previews. Empty: the tagline |
+| `logo` | sign-in screen, top of the menu, link previews. PNG, SVG, WebP or JPEG, up to 1 MB |
+| `icon` | browser tab. PNG, SVG or ICO. Empty: the logo |
+| `accent` | the accent color of every theme, as `#rrggbb`. Empty: each theme keeps its own |
+| `url` | your own domain, when there is one. Empty: `https://<project>.web.app` |
+
+Images are paths relative to `microteia.yaml` — keep them beside it, never inside `.microteia/`.
+The first PNG of `icon` and `logo` is also the iPhone home-screen icon and the notification icon,
+which accept nothing else; a square PNG of 180×180 or more serves all three. `deploy` checks the whole
+block before writing anything, and stops with the field and the reason.
+
+Texts are shown as written. To translate one, write a message reference (`@namespace/key`) and stamp an
+extension that declares it in `login.extensions`; link previews do not run the platform, so there the
+reference counts as absent.
+
+What stays the platform's: a small Microteia watermark in the corner of the workspace and under the
+sign-in card, and the `/favicon.ico` that only clients ignoring the page's icon ask for. Clearing the
+block brings the Microteia identity back on the next deploy.
+
+**This is not an extension.** Replacing the sign-in screen with an extension is for changing what the
+screen does — a corporate SSO, an extra step. To change the name, the images or the color, fill this
+block.
+
+Link previews are cached by the apps that show them — WhatsApp, LinkedIn and X can keep the old one for
+days after a deploy.
 
 `unpack` and `deploy` are separate so that taking a new version does not oblige you to publish
 everything, and so that there is a moment between the two to fill in a setting the new version asks for.
@@ -161,6 +197,7 @@ it; the trust is bound to that exact code by hash. Changing one character requir
 
 - `extensions/examples/access-example/`
 - `extensions/examples/agent/`
+- `extensions/examples/assistant/`
 - `extensions/examples/auth-example/`
 - `extensions/examples/automation-example/`
 - `extensions/examples/backend-example/`
@@ -178,6 +215,7 @@ it; the trust is bound to that exact code by hash. Changing one character requir
 - `extensions/examples/portal-example/`
 - `extensions/examples/record-tab-example/`
 - `extensions/examples/report-example/`
+- `extensions/examples/report-view-example/`
 - `extensions/examples/settings-example/`
 - `extensions/examples/theme-example/`
 - `extensions/examples/widget-example/`
@@ -214,5 +252,7 @@ Things no command can do for you, in the Firebase or Google Cloud console:
   The deploy grants allUsers the roles/run.invoker role on every callable, and the deploy checks it afterwards. An organization that enforces Domain Restricted Sharing refuses that grant, and then the application loads but every server call fails in the browser with what looks like a CORS error. The fix is one command per function, and the deploy prints the exact list: gcloud run services add-iam-policy-binding <function-name-in-lowercase> --region=<region> --project=<projectId> --member=allUsers --role=roles/run.invoker. Unauthenticated invocation is not open access: reaching a function is not the same as being allowed to use it. A callable rejects any caller with no signed-in user, and an HTTP endpoint authenticates every request with the credential it was given and refuses everything else.
 - **Let the functions sign, if an organization signs portal guests in with an identity provider, requires two-step verification or gives guests short-lived document links** _(optional)_
   Two features open a session the server mints with createCustomToken, which signs with the service account the functions run as: a portal guest who signs in through an OpenID Connect provider configured in Settings > Portal > Sign-in, and a member who confirms the code of two-step verification (Organization > Security) — the session that carries the proof. Without the permission the provider confirms the guest, or the code is right, and entering still fails, with "iam.serviceAccounts.signBlob" denied in the log of completePortalSignIn or secondFactor. An organization cannot lock itself out by turning two-step verification on before this is done: saving a rule that reaches the person saving it requires that person to have proved the code in that session, which already needs the signature. A third feature signs with the same account: a portal screen that declares documentLinks hands guests signed links that expire in minutes, and without the permission the guest cannot open its documents ("signBlob" denied in the log of getPortalDocumentUrl). With Console 2.31.0 or newer, run microteia grant-signing: it reads the account the functions actually run as, shows what it would change and asks before changing it (--check only reads), and microteia deploy reports when it is missing. By hand: enable the IAM Service Account Credentials API (gcloud services enable iamcredentials.googleapis.com --project=<projectId>) and grant the runtime service account the Service Account Token Creator role on itself: gcloud iam service-accounts add-iam-policy-binding <projectNumber>-compute@developer.gserviceaccount.com --member=serviceAccount:<projectNumber>-compute@developer.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --project=<projectId>. Signing in by e-mail link does not need it.
+- **Point a domain at an inbound mail provider, if members should forward e-mail to the platform** _(optional)_
+  E-mail mailboxes can be read over IMAP with nothing to set up here. The other kind — the person forwards to an address of the platform, with no password stored and any provider — needs a domain that RECEIVES mail and an inbound mail provider in front of it that POSTs every message, raw and signed, to https://<region>-<projectId>.cloudfunctions.net/mailInbound. Choose a long random secret, write MAIL_INBOUND_DOMAIN=<domain> and MAIL_INBOUND_SECRET=<secret> in .env.<projectId> and run microteia deploy --only functions (provision does not carry the platform's own settings). When several installations share the domain, give each one MAIL_INBOUND_SUFFIX=<lowercase letters and digits>: its addresses become <code>_<suffix>@<domain>, and the adapter routes by the suffix instead of asking every installation. With Cloudflare Email Routing, the reference Email Worker in integrations/cloudflare-email-worker of the Microteia repository does the rest (one <SUFFIX>_URL and <SUFFIX>_SECRET pair per installation); note that Cloudflare runs a catch-all rule only on the zone's apex domain, not on a subdomain. The step-by-step guide, the request contract for any other provider and how to read the Worker log are at https://doc.microteia.com/#/forwarded-email. Without the domain and the secret nothing changes for anyone.
 - **Create a bucket with locked retention, if an organization must keep its audit trail as evidence** _(optional)_
-  The audit trail stays available for 30 days unless an organization raises it, and an organization can also turn on a daily archive with a hash chain (Audit trail > Retention and archive). The archive needs a bucket of its own, never the default one: gcloud storage buckets create gs://<bucket> --project=<projectId> --location=<region> --uniform-bucket-level-access --enable-per-object-retention --retention-period=5y, then gcloud storage buckets update gs://<bucket> --lock-retention-period (irreversible: from then on nobody, project owners included, can delete or overwrite an archived day before it is five years old, or shorten the period). Use the longest period any organization here is legally bound to; each organization can lock its own days for longer. Grant the functions' runtime service account roles/storage.admin on THAT bucket only (it reads the bucket's retention settings and sets each day's retention, which the object roles do not cover), write AUDIT_ARCHIVE_BUCKET=<bucket> in .env.<projectId> and run microteia deploy --only functions (provision does not carry the platform's own settings). What it protects against, and what it does not: a locked bucket stops deletion and rewriting of what was already archived; the chain makes any change visible on verification. A project owner can still alter or delete an audit line in Firestore BEFORE its day is exported (the export runs hourly, about an hour after midnight UTC), turn the archive off (that itself is a CRITICAL audit entry, and the gap shows in the chain), or delete the whole project. Against a rewrite of an unlocked bucket, only the last day's hash kept OUTSIDE the project proves anything — the organization can copy it from the archive screen. Without this setting nothing changes for anyone.
+  The audit trail stays available for 30 days unless an organization raises it, and an organization can also turn on a daily archive with a hash chain (Audit trail > Retention and archive). The archive needs a bucket of its own, never the default one: gcloud storage buckets create gs://<bucket> --project=<projectId> --location=<region> --uniform-bucket-level-access --enable-per-object-retention --retention-period=5y, then gcloud storage buckets update gs://<bucket> --lock-retention-period (irreversible: from then on nobody, project owners included, can delete or overwrite an archived day before it is five years old, or shorten the period). Use the longest period any organization here is legally bound to; each organization can lock its own days for longer. Grant the functions' runtime service account roles/storage.admin on THAT bucket only (it reads the bucket's retention settings and sets each day's retention, which the object roles do not cover), write AUDIT_ARCHIVE_BUCKET=<bucket> in .env.<projectId> and run microteia deploy --only functions (provision does not carry the platform's own settings); the guide is at https://doc.microteia.com/#/audit. What it protects against, and what it does not: a locked bucket stops deletion and rewriting of what was already archived; the chain makes any change visible on verification. A project owner can still alter or delete an audit line in Firestore BEFORE its day is exported (the export runs hourly, about an hour after midnight UTC), turn the archive off (that itself is a CRITICAL audit entry, and the gap shows in the chain), or delete the whole project. Against a rewrite of an unlocked bucket, only the last day's hash kept OUTSIDE the project proves anything — the organization can copy it from the archive screen. Without this setting nothing changes for anyone.
