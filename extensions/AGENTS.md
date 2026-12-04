@@ -112,6 +112,14 @@ that hides for the wrong person, a badge counting what this person has not read,
 from child records — all of those are declared, and `AUTHORING.md` says how. Reaching for a view
 because it is the shape you know best is the single most expensive habit in this directory.
 
+Some things are not an extension at all. **The product identity** — the name, tagline, logo, icon and
+accent color on the sign-in screen, at the top of the menu, in the browser tab, in link previews and in
+notifications — is the `brand:` block of `microteia.yaml`, one directory up, stamped by
+`microteia deploy`; `MICROTEIA.md` beside it describes each field. Asked to "change the logo on the
+sign-in screen", fill that block: an extension that replaces the sign-in screen is for changing what it
+does, not what the product is called. If the file has no `brand:` block, the Console that wrote it
+predates the block — update the Console, then run `microteia unpack` again.
+
 ## When the platform is missing something — ask before working around it
 
 Sooner or later you will need something the platform does not offer, and there will always be a way to
@@ -164,12 +172,12 @@ something to hand over and explain.
 
 **One exception: an error inside `examples/` is not yours.** `tsc` and `npm test` cover the whole
 directory, examples included, and that is on purpose — it is what lets your editor resolve them. But
-those files are ours, shipped with kernel contract 2.106.0, and replaced on the next `sync`:
+those files are ours, shipped with kernel contract 2.160.0, and replaced on the next `sync`:
 
 - Do not edit them, and do not bend your own code to make their error go away.
 - Do not count them against the gate. The gate is: no error and no failing test **outside**
   `examples/`.
-- Do tell the person you are working for: the file, the error and kernel contract 2.106.0. It is
+- Do tell the person you are working for: the file, the error and kernel contract 2.160.0. It is
   a defect in the installed package, and that report is how it reaches whoever can fix it.
 
 ## What you may and may not touch
@@ -235,7 +243,7 @@ and the built package can be validated in a second:
 `create` already generates `<folder>/plugin.test.ts`, which validates the *built* package with the
 platform's own validation. Extend it as the extension grows: a test per screen field that must stay
 translatable, per message key a view reads, per rule a function enforces. Pure logic you write for a
-view or a Cloud Function belongs in its own test.
+view, a script or a Cloud Function belongs in its own test.
 
 A test exists so the next change fails **here**, in a second, instead of in someone's organization.
 That is the whole reason this directory is TypeScript and not hand-written JSON.
@@ -310,7 +318,8 @@ time it keeps state of its own or derives a value.
 Whatever can be **wrong** — a sort order, a total, a window of dates, which records count — goes in a
 file of its own in the list, importing nothing, with a test beside it. A Cloud Function divides the same
 way: the handler refuses the unauthenticated call and shapes the answer, and the decision it exists to
-make sits in a plain function `npm test` can call. Logic reachable only by rendering a component or by
+make sits in a plain function `npm test` can call. So does a sandbox script: the rule goes in a file
+that uses no sandbox global, and `sourceFile` lists it before the file that calls `main()`. Logic reachable only by rendering a component or by
 deploying a function is logic first tried in someone's organization. `AUTHORING.md` §7 has the shapes.
 
 **Code does not run until a human trusts it.** A package carrying `views` or `startup` installs
@@ -413,4 +422,4 @@ parameters, and an action that asks a person for a value.
 - Changing the **shape of data already written** by an earlier version of your extension requires a
   `migration` — see the guide.
 
-Kernel contract: 2.106.0.
+Kernel contract: 2.160.0.

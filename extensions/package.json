@@ -8,7 +8,7 @@
   },
   "microteia": {
     "namespace": "br.com.microteia",
-    "kernelVersion": "2.106.0",
+    "kernelVersion": "2.160.0",
     "publisher": "Microteia",
     "prefix": "pet"
   },

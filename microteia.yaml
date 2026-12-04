@@ -20,7 +20,7 @@ firebase:
 
 kernel:
   # The version in place in this installation, written by "microteia unpack".
-  version: 9.222.0
+  version: 9.308.0
   # The version already published to the Firebase project, written by "microteia deploy". It trails
   # the one above between taking a package and publishing it, which is what those two commands are
   # separate for.
@@ -51,3 +51,27 @@ login:
   # Nothing stamped here runs JavaScript: the packages load as untrusted, so only declarations apply.
   # To USE an extension inside the organization, install it from the Extensions screen instead.
   extensions: null
+
+brand:
+  # The identity of the product this installation is — what people see on the sign-in screen, at
+  # the top of the menu, in the browser tab and in link previews. Leave "name" empty to keep the
+  # Microteia identity. "microteia deploy" stamps it; the platform signature then moves to a small
+  # watermark in the corner of the workspace.
+  #
+  # Texts are shown as written. To translate one, use a message reference ("@namespace/key") from an
+  # extension stamped in "login.extensions".
+  name: null
+  # Short line under the name, at the top of the menu.
+  tagline: null
+  # Sentence on the sign-in screen and in link previews. Empty: the tagline.
+  description: null
+  # Images, relative to this file — keep them next to it, never inside .microteia/. Logo: PNG, SVG,
+  # WebP or JPEG. Icon (browser tab): PNG, SVG or ICO. Empty logo: the Microteia logo. The first PNG
+  # of the two also becomes the iPhone home-screen icon — a square 180×180 PNG icon fits it best.
+  logo: null
+  icon: null
+  # Accent color, as #rrggbb. It replaces the accent of every theme. Empty: the theme decides.
+  accent: null
+  # The public address, when the installation has its own domain (https://app.example.com). Link
+  # previews need the image at a full address. Empty: the project's https://<project>.web.app.
+  url: null

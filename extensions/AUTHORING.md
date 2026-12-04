@@ -1,6 +1,6 @@
 # Authoring Microteia extensions
 
-Kernel contract **2.106.0**. Everything here describes the platform installed next to this
+Kernel contract **2.160.0**. Everything here describes the platform installed next to this
 directory, not a general idea of it.
 
 The types travel with the SDK, but they travel *stripped of their comments*: `tsc` will tell you that
@@ -77,11 +77,107 @@ same function, the same messages. If `check` passes, the package installs.
 
 `tsc` also checks `examples/`, so the editor can resolve them. An error there is ours, not yours:
 leave the file alone — the next `sync` replaces it — and report it with kernel contract
-2.106.0. What must be clean is everything outside `examples/`.
+2.160.0. What must be clean is everything outside `examples/`.
 
 Then import the `.json` from `dist/` on the **Extensions** screen. Every extension built here lands
 in that one folder — `--out <dir>` sends it elsewhere — and `.gitignore` keeps it out of version
 control.
+
+Importing several? The order only matters when one package uses another's automations, actions,
+scripts or events: then the owner goes first. Any other order works — a package that only declares a
+dependency installs and waits for it (§3).
+
+**From a pipeline, without the screen.** The installation's MCP endpoint has an `install_extension`
+tool: give it the `dist/*.json` files (up to 10 per call) with an agent access
+that holds `extensions.manage`, and it does what the screen does — imports and installs, with the same
+refusals. Call it with `plan: true` first to see what would change. The packages are installed in the
+order of their declared dependencies, whatever order you send them in; a package identical to the
+installed copy is left alone; and everything it installs is a *private* extension, so code stays inert
+until an administrator trusts it and a backend still waits for `microteia provision`.
+
+A call takes at most 10 packages, and the order only holds *within* a call: split a longer
+list yourself and a consumer can land in an earlier call than its library, which refuses it.
+`npx microteia-plugin order` gives the order the server would apply, already split into calls. It is
+offline and needs no credential. Its `--json` prints only the calls, as `[["dist/a.json", ...], ...]`.
+
+**The recipe.** The pipeline needs two secrets:
+
+- the endpoint's address, shown as *Connection address* on the **AI agents** tab of the organization's
+  settings (the *AI Agent Access* extension has to be installed there);
+- a token issued on the same tab, holding `extensions.manage`, plus `automation.manage` if a migration
+  of yours runs code. Give it an expiry, and keep it as a CI secret.
+
+Save this as `install-extensions.mjs` beside `package.json`. It needs Node 18 or later:
+
+```js
+// npx microteia-plugin order --json | node install-extensions.mjs [--plan] [--accept-ranges]
+import { readFileSync } from 'node:fs';
+
+const url = process.env.MICROTEIA_MCP_URL;
+const token = process.env.MICROTEIA_AGENT_TOKEN;
+const plan = process.argv.includes('--plan');
+const acceptDependencyRanges = process.argv.includes('--accept-ranges');
+const calls = readFileSync(0, 'utf8').trim();
+if (!url || !token || !calls) {
+  console.error('Needs MICROTEIA_MCP_URL, MICROTEIA_AGENT_TOKEN and the output of microteia-plugin order --json.');
+  process.exit(1);
+}
+
+const install = async (files) => {
+  const packages = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: 'Bearer ' + token,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'install_extension', arguments: { packages, plan, acceptDependencyRanges } },
+    }),
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + (await response.text()));
+  const { result, error } = await response.json();
+  if (error) throw new Error(error.message);
+  if (result.isError) throw new Error(result.content[0].text);
+  return JSON.parse(result.content[0].text).packages;
+};
+
+let failed = false;
+for (const files of JSON.parse(calls)) {
+  for (const report of await install(files)) {
+    const waits = report.pending ? ' (waits for ' + report.pending.join(', ') + ')' : '';
+    console.log(report.outcome.padEnd(13) + ' ' + report.id + ' v' + report.version + waits
+      + (report.text ? ' - ' + report.text : ''));
+    for (const issue of report.issues ?? []) console.log('              ' + issue.text);
+    if (report.outcome === 'refused' || report.outcome === 'skipped') failed = true;
+  }
+  // A later call may depend on the package that was just refused.
+  if (failed && !plan) break;
+}
+process.exit(failed ? 1 : 0);
+```
+
+Then, in the pipeline:
+
+    npx microteia-plugin build --all
+    npx microteia-plugin order --json | node install-extensions.mjs
+
+The script exits with 1 when a package is refused or skipped, so the stage fails the way a test does,
+and it prints one line per package: `installed`, `updated`, `unchanged`, `refused` or `skipped`, with
+the reason. A package that only declares a dependency still missing installs and is listed as waiting
+for it: it stays inactive until that dependency arrives. Resending the same build is harmless, because
+an unchanged package stays `unchanged`.
+
+**`--plan` is for looking, not for the pipeline.** It reports what would happen and writes nothing,
+but it judges each call against what is installed *now*. With more than 10 packages, a
+package that uses an artifact of a dependency planned in an earlier call shows as refused, because the
+plan never installed that dependency. The real run installs it first and does not refuse. A plan step
+would fail such a pipeline for nothing. Pass `--accept-ranges` only after reading what a version-range refusal lists: it
+applies the change even though it leaves that installed extension inactive until it is updated.
 
 `--all` works for `check` and `build` alike (`npm run check:all`, `npm run build:all`): it
 takes every `plugin.ts` in this directory, reports every extension that fails rather than stopping
@@ -127,7 +223,7 @@ view carries its `source` inline. The compiler turns the first into the second. 
 
 `manifest.id` is reverse-DNS and permanent: it is how an update recognises the thing it updates. Use
 a domain you control. `manifest.version` is semver. `manifest.kernel` is the range of platform
-contracts you work against — `^2.106.0` for what is installed here.
+contracts you work against — `^2.160.0` for what is installed here.
 
 `manifest.category` is optional and free — `'Theme'`, `'Integration'`, whatever files your
 extension usefully. The Extensions list derives its category filter from what the listed packages
@@ -168,6 +264,28 @@ that extension's `VERSIONS.md` — the file `create` generates next to `plugin.t
 written for whoever *uses* the extension: what they will notice, in one plain sentence, never the file
 or the field you touched. An extension changed without a new version is an extension that never reaches
 the organizations that already have it: the version is the whole of how an update is recognised.
+
+On an update, what the package manages — scripts, automations, actions, reports — is rewritten with the
+new version — and going back works the same way: restoring an older version from the extension's
+history, or importing an older package on purpose, brings its artifacts back down. `sourceRev` on any
+of them is optional, and it only ever holds content back in one case: another extension carrying the
+same artifact (same `sourceId`). Each artifact records which extension wrote its current content; that
+extension always rewrites it, while any other replaces it only with a strictly greater `sourceRev`.
+Keeping `sourceRev` constant across versions is fine: the update still replaces the report or the
+automation.
+
+The replacement is WHOLE: a property the new version no longer declares — a `confirmMessage`, a
+`hiddenWhen`, an automation's `description` or `access` — is gone after the update, exactly as on a
+fresh install. The one thing an update keeps is the organization's own switch: an automation it turned
+off stays off.
+
+Screens are different, because the organization and other extensions write into them too. Your fields
+and screen properties are rewritten with the new version; the fields someone else added — the
+organization in the Form Design, or another extension through `screenPatches` — stay as they were. A
+new version that declares a field with the key of one of those is refused, naming the screen and the
+field, instead of silently replacing a definition that is not yours: the key is the name of the data in
+the record, and two definitions of it cannot coexist. Pick field keys that carry your prefix, and a
+collision is unlikely to begin with.
 
 ### References between your own artifacts
 
@@ -214,9 +332,21 @@ Two conditions, and both are refused when unmet:
 exports: ['normalize-tax-id', 'notify-customer'],
 ```
 
-If the owning extension is not installed, installation is refused and names it. Nothing is resolved
-at packaging time: the reference travels as written and the engine resolves it by name on every run,
+If the owning extension is not installed, installation of a package that *references* it is refused
+and names it: the platform never writes a step whose target does not exist. Nothing is resolved at
+packaging time: the reference travels as written and the engine resolves it by name on every run,
 so it survives the owner being updated or reinstalled.
+
+**Declaring a dependency without using its artifacts does not refuse the install.** An extension that
+lists another in `dependencies` but references none of its automations, actions, scripts or events
+(pointing at its screens included, since a screen is found by its collection name) installs while that
+dependency is missing, and stays **inactive**. The Extensions screen names the dependency. The same
+happens when the dependency is installed but could not be loaded. When its installed version is outside
+the range you declared, the install asks for confirmation first (on the screen, or `acceptDependencyRanges`
+in `install_extension`), and once confirmed the extension stays inactive the same way. Nothing has to be
+redone: the extension comes up by itself once the dependency is installed, loads, or is updated into
+range. So the import order matters only for references: the owner first, on the screen as through
+`install_extension`. Otherwise any order works.
 
 **You do not have to know the name of anything to write one.** Read `microteia://referenceable` — it
 lists every artifact this directory can see another extension exporting, already in the form the
@@ -275,6 +405,8 @@ with what to run to close the gap, never as a refusal.
 | `time.business.calendar` | 1.0.0 | _declaration only_ | yes |
 | `portal.view` | 1.3.0 | `code`, `widget` | yes |
 | `notification.category` | 1.0.0 | _declaration only_ | yes |
+| `workflow.step` | 1.0.0 | `code`, `workflow`, `script` | yes |
+| `http.connection` | 1.0.0 | _declaration only_ | yes |
 
 The `Accepts` column is the important one. Four kinds of implementation exist:
 
@@ -291,7 +423,7 @@ platform upgrades without you touching it.
 ### Making the shell your own
 
 Two points let an installation look like itself rather than like the platform, and neither asks for
-code. `ui.slot` puts content into a named region of the shell — `sidebar.header` · `sidebar.footer` · `top-bar.left` · `top-bar.right` · `status-bar.left` · `status-bar.right` — and
+code. `ui.slot` puts content into a named region of the shell — `sidebar.header` · `sidebar.footer` · `top-bar.left` · `top-bar.right` · `status-bar.left` · `status-bar.right` · `dock.right` — and
 `ui.menu` adds an entry to a menu, today `user-menu`.
 
 A menu entry declares what it does through `action`: `{ kind: 'openTab', tabKey }` opens a tab a
@@ -302,6 +434,24 @@ Nothing else runs — which is why the menu is open to a package that ships no J
 Both are toggled and ordered by the organization, from Settings, under the region's own key
 (`<surface>.slots`, `<surface>.items`). Declare `order` and `defaultEnabled` and you have said
 where it starts; where it ends up is theirs to decide.
+
+### The right-hand dock, and slots that wait for a function
+
+`dock.right` is a region unlike the others. They draw a ROW of small pieces; the dock
+shows ONE slot at a time, at full height, pinned to the right of the tabs — the place for what goes
+along with the work instead of being the work: a conversation, notes, help. The shell puts one button per
+dock slot in the top bar (with its `title` and `icon`), `Cmd/Ctrl+J` toggles the last one used, the
+person drags the edge to resize it, and with more than one slot the dock header becomes a row of tabs.
+Once opened, a slot stays MOUNTED while the dock is closed — keep live state in it without fear of losing it.
+It is the same `ui.slot`: `surfaceSlot` / `surfaceSlotSpec` with `surface: 'dock.right'`.
+
+`requiresFunction` (any region) names a Cloud Function the slot cannot work without. The slot appears only
+when an installed extension claims that function in `manifest.backend.functions` AND its backend is
+applied in the project — so a panel that talks to your function is never shown with nothing behind it.
+Name the FUNCTION, not your package id: a fork of your package keeps working.
+
+Both need `kernel: "^2.129.0"` (or later). An older kernel would install the package and show
+nothing, so validation refuses the range below it.
 
 ### A tab inside a record — including another extension's
 
@@ -332,8 +482,9 @@ still has other ids stays `related`, and turns `owned` only where `recordId` is 
 lock by ONE single field hides that field from the card and the filters, because there every record
 has the same value; a `multi` field or a second field tells something, and stays. Requires kernel
 `^2.51.0`. Draw `filteredRecords` — the list after the person's filter, in
-the order of `sortRecords` —, and keep `records` (the whole list, same order) for counting, finding by id
-and totals; declare `sortRecords` instead of sorting by hand.
+the order of `sortRecords` or, without it, of the screen's `listOrder` —, and keep `records` (the whole
+list, same order) for counting, finding by id and totals; declare `sortRecords` (or `listOrder` on the
+screen) instead of sorting by hand.
 
 **Beyond the window.** `records`, `useCollection` and the `records` a command or mention provider receives
 hold the newest 500 of a collection, and an organization with thousands outgrows them silently: a
@@ -343,7 +494,8 @@ Six doors reach the rest (kernel `^2.97.0`):
 - `useEntityList(sourceId, { paginate: true })` — the list fetches 50 at a time and the next 50 when
   `loadMoreRef` scrolls into view (`RecordListSurface` places it), and the person's filter goes to the
   server. `records` is then only what was fetched — do not count or look up by id in it. Show
-  `windowNotice` under the list. Ignored with `sortRecords`.
+  `windowNotice` under the list. Ignored with `sortRecords` or a screen `listOrder`: the list stays on the
+  window, and `windowNotice` then says when the window is full.
 - `useRecordsByIds(collection, ids)` — the records a card points at, by id, fetched when missing.
 - `useRecordCounts(collection, groups)` — a dashboard number counted on the server, one group of
   conditions per number.
@@ -358,9 +510,12 @@ A condition is an equality (`{ field, value }`, `op` `'in'` or `'array-contains'
 kernel `^2.98.0`, a day range on a date field (`{ field, from, to }`, `'YYYY-MM-DD'`, both ends
 inclusive, either optional) — one per query. "Overdue" is `[{ field: 'status', value: 'pending' }, { field:
 'dueDate', to: yesterday }]`, with the days built from `today()` and `dayOf()`. An equality together with a
-range, or an `orderBy` on another field, needs a composite index — one per direction of the order: declare
-it in `manifest.backend.indexes` (`collectionGroup` is the collection's name, `queryScope: 'COLLECTION'`), and
-`provision` deploys it with your package.
+range, or an `orderBy` on another field, needs a composite index — one per direction of the order. So does a
+`useRecordSums` with ANY condition: the database sums over an index that holds the condition fields AND the
+summed field (`useRecordCounts` needs none for equalities). Declare it in `manifest.backend.indexes`
+(`collectionGroup` is the collection's name, `queryScope: 'COLLECTION'`), and `provision` deploys it with
+your package. For exact sums per group over a large collection, declare a rollup instead (see "Totals per
+group").
 
 The organization toggles and orders these tabs from Settings (`<surface>.tabs`). `check` refuses
 `record:` with no `sourceId`, and warns — without refusing — about a `sourceId` it
@@ -1145,7 +1300,7 @@ What the organization *typed* — a screen they named, a list option they added 
 passes through untranslated, always.
 
 Everything declarative takes a reference: a field's `label`, `placeholder`, `section` and
-`listLabel`, a lookup's `label`, a screen's `titleSingular` and `titlePlural`, a nav entry's
+`listLabel`, a lookup's `label`, a screen's `titleSingular`, `titlePlural` and `titleNew`, a nav entry's
 `label`, an action's `title` and `confirmMessage`, a migration's `name`, `summary`, and every
 string in an `overview`. Inside a *view*
 the equivalent is `useT` from `@microteia/i18n`, reading the same bundles.
@@ -1200,11 +1355,12 @@ change to the platform itself: that stays under the AGPL.
 | `heading` | A section title. `text`. |
 | `text` | A paragraph. `text`, `muted?: boolean`. |
 | `markdown` | A block of Markdown. `content`. |
-| `metric` | A big number with a caption. `label`, `value`. |
+| `metric` | A big number with a caption. `label`, and either `value` (fixed text) or `report` + `measure?` (that report's total for the measure; the first one when absent), with `prompts?`, `bind?` and `compare?: 'previous-period'` (the change against the window of the same length right before the report's period: this month against last month, the last 12 months against the 12 before them; `year-to-date` does not compare). |
 | `keyValue` | A list of label/value rows. `items: { label, value }[]`. |
 | `banner` | A notice. `message`, `variant?: 'info' \| 'warning'`. |
 | `divider` | A rule between blocks. No properties. |
-| `report` | A report from the organization's catalogue, by name. `report` is its key. It names the report instead of embedding the query on purpose: an inline query would put aggregation, permission and scan limits inside a layout DSL, and give you a second place to declare what a number means. |
+| `report` | A report from the organization's catalogue, by name. `report` is its key. It names the report instead of embedding the query on purpose: an inline query would put aggregation, permission and scan limits inside a layout DSL, and give you a second place to declare what a number means. `view?: 'full' \| 'chart' \| 'table'` shows only one part, without header or filter bar; `prompts?` answers its filters, `bind?` ties them to a `filters` bar. |
+| `filters` | A dashboard filter bar. `filters: { key, label?, control?: 'period' \| 'text' \| 'record' \| 'lookup', collection?, multi?, default? }[]`, `children`. `record` picks records of the screen named in `collection`; `lookup` picks options of that list, with their colours; both pick several unless `multi: false`. A report or metric inside it uses an answer only where its `bind` says so — `bind: { <report prompt>: <filter key> }`. |
 
 ```ts
 widgetPage({ key: 'hello', title: label('page.hello'), icon: 'star' }, {
@@ -1221,9 +1377,10 @@ widgetPage({ key: 'hello', title: label('page.hello'), icon: 'star' }, {
 
 Every string in a spec is a message reference, exactly as everywhere else — every string but the
 one named below, which is an identifier and not text anybody reads. The DSL has no
-expressions, and it reaches data in exactly ONE way: the `report` node, which names a report from
-the organization's catalogue (§11). That is what a dashboard is here — a `grid` of `report`
-nodes, each one a table or a chart, with no code in it and nothing for anybody to review:
+expressions, and it reaches data in exactly ONE way: through a report from the organization's
+catalogue (§11), named by the `report` node (a table or a chart) or by a `metric` (one of its totals).
+That is what a dashboard is here — a `grid` of those nodes, with no code in it and nothing for anybody
+to review:
 
 ```ts
 widgetPage({ key: 'sales', title: label('page.sales'), icon: 'fileChart' }, {
@@ -1236,6 +1393,66 @@ widgetPage({ key: 'sales', title: label('page.sales'), icon: 'fileChart' }, {
   ],
 })
 ```
+
+A dashboard with numbers and one filter bar for all of them — each node says which of ITS report's filters
+the bar answers (`bind`), because only the author knows that `period` in one report and `issuedOn` in
+another are the same question:
+
+```ts
+widgetPage({ key: 'sales-board', title: label('page.board'), icon: 'fileChart' }, {
+  type: 'filters',
+  filters: [{ key: 'when', label: label('filter.when'), control: 'period', default: 'this-month' }],
+  children: [{
+    type: 'grid',
+    columns: 3,
+    children: [
+      { type: 'metric', label: label('kpi.revenue'), report: 'acme-revenue', measure: 'total',
+        bind: { period: 'when' }, compare: 'previous-period' },
+      { type: 'metric', label: label('kpi.invoices'), report: 'acme-revenue', measure: 'count',
+        bind: { period: 'when' } },
+      { type: 'report', report: 'acme-invoices-by-city', view: 'chart', bind: { issuedOn: 'when' } },
+    ],
+  }],
+})
+```
+
+Precedence for each filter: the bar's answer, then the node's `prompts`, then the report's own default. Choosing
+"any period" in the bar is an answer — "no restriction" — and the default does not come back over it. A compact
+`view` has no filter bar of its own, so every filter of that report must be answered by `prompts`, `bind` or a
+default. Data-bound dashboards need kernel 2.112.0 or later.
+
+A dashboard filtered by a RECORD — per client, per project, per supplier — or by an option of a list. `record`
+picks from the screen named in `collection` (named as a `reference` field would name it in `refEntity`);
+`lookup` picks from the list named there (as `lookupCollection` would), with its colours. It is the same
+control the report itself shows for a filter on a reference or list field:
+
+```ts
+widgetPage({ key: 'client-board', title: label('page.client-board'), icon: 'fileChart' }, {
+  type: 'filters',
+  filters: [
+    { key: 'client', label: label('filter.client'), control: 'record', collection: 'acme_clients' },
+    { key: 'status', label: label('filter.status'), control: 'lookup', collection: 'acme_statuses', multi: false },
+  ],
+  children: [
+    { type: 'report', report: 'acme-consumption', view: 'chart', bind: { client: 'client' } },
+    { type: 'report', report: 'acme-invoices', view: 'table', bind: { customer: 'client', status: 'status' } },
+  ],
+})
+```
+
+Both pick SEVERAL by default — "these three clients", the way a reference filter works in a list and in a
+report —, and `multi: false` restricts the choice to one. Either way the answer reaches the report as a
+LIST of record ids or option keys, which a prompt declared with `eq` reads as "any of these" and one with
+`in` reads as written. `default` is an id or key, or a list of them. The collection is a reference of
+your package like a field's: it has to be one of your screens or lists, or one a declared dependency brings.
+A source the organization does not have — the extension is missing, or the reader cannot read that screen —
+leaves the filter out of the bar, and the reports run with their own defaults. A choice filter needs kernel
+2.136.0 or later: an earlier one would draw it as a text box.
+
+A `period` filter takes the same tokens as a report's period prompt, `periods` included —
+`{ key: 'when', control: 'period', default: 'last-12-months', periods: ['last-15-days', 'last-12-months', 'last-24-months'] }`
+(§11). `default` must be one the filter offers; a parameterised one, or `periods`, needs kernel
+2.139.0 or later.
 
 The node names the report by its `key`, and that key is **not** rewritten on installation the way a
 collection name is — so prefix it with your extension, or you inherit whichever report of that name
@@ -1423,8 +1640,14 @@ Two things follow from the same wiring:
   prefix, and a screen's `recordTabPrefix` is what sends a record there instead of to the form.
 - **`home: true`** makes the page the workspace's start page — the tab opened when the
   organization is entered and nothing else is open. The platform names no start page of its own: with
-  none declared, the workspace starts with no tab. If several are declared, the first one loaded that
-  the person may see wins.
+  none declared, the workspace starts with no tab. If several are declared, every one the person may
+  see opens, in load order, and the first one is focused.
+- **`restore: false`** keeps the page's tabs out of a reopened session. Entering an organization
+  reopens the tabs left open there last time; a tab that only makes sense in the gesture that opened it
+  — a *new record* form, a clone, an editor launched from another screen — would come back empty. The
+  platform matches the saved tab to your page by the same `key`/`keyPrefix` that draws it, so
+  `page({ key: '', keyPrefix: 'invoice-new:', title, icon, restore: false }, 'invoice-new')` covers
+  every `invoice-new:…` tab. Absent, the tab comes back.
 - **`nav().badge`** counts records without any code: `badge: { collection: 'invoices', when: 'status
   == "open"' }`. The expression sees each record's fields plus `user` (§9), which is what lets a badge
   count what *this* person has not dealt with. Give the entry the same slice as a `filter` (above, "The
@@ -1641,14 +1864,20 @@ same way.
 | `user-action` | trigger | a callable workflow (`workflow.called`) plus the record action that invokes it | workflows: [{ eventName: 'workflow.called', parameters: [{ key: 'recordId', type: 'EntityReference', entityType: <collection> }], steps: [..., <the answer map>] }] PLUS actions: [{ key, workflowId: <that templateId> }], and the action is listed in the target screen's cardActionIds / viewActionIds. The button sends its record as `recordId` on every run, and reads result / status / actions from the last step |
 | `schedule` | trigger | the kernel clock (`schedule`): it wakes the workflow at the cron time, in the office time zone, with no record and no actor — the workflow queries the records in the `from` state and loops over them | workflows: [{ eventName: 'schedule', schedule: { cron: <when> }, steps: [query, Loop] }] |
 | `date-reached` | trigger | the kernel clock, by record (`<eventPrefix ?? collection>.dateReached`): once per record and per date value, at `at` in the office time zone, the record as the payload — a changed date fires again | workflows: [{ eventName: '<collection>.dateReached', dateReached: { field, offset, at }, condition, steps }] |
+| `decision` | trigger | the outcome of the approval declared on the `from` state: when the record ENTERS that state, one workflow asks whoever holds the permission — the approval step stops the run, the task lands in their list, and the outcome resumes it — and each decision transition is the branch of one outcome (approved, rejected, or expired after dueInDays). It pauses, so it lives in its own save-triggered workflow, never in a button's flow | workflows: [{ eventName: '<collection>.saved', condition: <entering the state>, steps: [{ stepDefinitionId: 'approval', configuration: { title, message?, assigneePermission, dueInDays? } }, then a Condition per outcome on output.<step>.outcome, each branch the transition's steps }] — requires kernel ^2.110.0 |
+| `timeout` | trigger | the record staying in `from` for `after` days: when it ENTERS the state, a workflow waits for its next save that takes it out (wait-for), at most `after` days; only when the wait times out does the passage happen. No scan of every record, and no date field to declare | workflows: [{ eventName: '<collection>.saved', condition: <entering the state>, steps: [{ stepDefinitionId: 'wait-for', configuration: { eventName: '<collection>.saved', recordId: event.id, until: 'event.<state> != "<from>"', timeoutInDays } }, then a Condition on output.<step>.timedOut with the transition's steps }] — requires kernel ^2.113.0 |
 | `guard.expression` | guard | the condition node, or the workflow-level condition evaluated BEFORE any step | a step { type: 'Condition', condition, branches: { whenTrue, whenFalse } }, or the definition's own `condition` when the whole flow depends on it. NEVER a 'script' step: a script is code to review, and a condition is a declaration to read |
-| `set-field / create-record / update-record` | effect | the data step that writes a record | a step { stepDefinitionId: 'upsert' } with an UpsertStepConfig |
-| `delete-record` | effect | the data step that removes a record | a step { stepDefinitionId: 'remove' } with a RemoveStepConfig |
+| `set-field / create-record / update-record` | effect | the data step that writes ONE record, by id: the record of the transition, or a new one with create-record. Another entity's existing records are refused — the model cannot say which | a step { stepDefinitionId: 'upsert' } with an UpsertStepConfig |
+| `update-record with via` | effect | a FOLLOW-UP workflow on the save of the record of the transition, when the state makes exactly this passage: a top-level paged Loop over the records whose `via` points at it (narrowed by `where`), a page per clock tick and no ceiling, writing each with a map and an upsert. Not inside the transition's own flow: only a run started by an event, a clock or a date may pause between pages, and a button's flow never is one | workflows: [{ eventName: '<collection>.saved', condition: 'event.<state> == "<to>" and event.old.<state> == "<from>"', steps: [{ type: 'Loop', loop: { query: { spec: { table, where: [{ path: <via>, op: 'eq', value: { kind: 'Event', path: 'id' } }, ...where], limit, projections: [] }, pageSize }, body: [map { id, <field>: <value> }, upsert] } }] }] — and the package requires kernel ^2.120.0 |
+| `delete-record` | effect | the data step that removes ONE record, by id: the record of the transition. Another entity's records only go with `via`, below — a wrong delete cannot be undone | a step { stepDefinitionId: 'remove' } with a RemoveStepConfig |
+| `delete-record with via` | effect | the same FOLLOW-UP workflow as the update with `via`, removing each record instead of writing it — and only for a child the record OWNS (a composition relationship). On a passage it follows the save into `to`; on a delete trigger it follows the delete, which is the cascade. A person's gesture must ask first (`confirm`) | workflows: [{ eventName: '<collection>.saved' (or '<collection>.deleted', condition 'event.<state> == "<from>"'), steps: [{ type: 'Loop', loop: { query: { spec: { table, where: [{ path: <via>, op: 'eq', value: { kind: 'Event', path: 'id' } }, ...where], limit, projections: [] }, pageSize }, body: [remove { table, id: <the item's id> }] } }] }] — and the package requires kernel ^2.120.0 |
 | `total` | effect | NO STEP. The field declares the aggregate and the kernel recomputes it on every child write | field { aggregation: { from, via, op, field } } on the parent — never logic.compute, which sees no child at all and returns zero forever |
-| `notify` | effect | the notification step | a step { stepDefinitionId: 'notify' } |
+| `notify` | effect | the notification step, with the title and the body the recipient reads | a step { stepDefinitionId: 'notify', configuration: { title, message } } — in an extension both are message references, translated for each recipient |
 | `call-automation` | effect | the step that calls another workflow | a step { stepDefinitionId: 'call-workflow', configuration: { targetWorkflowId } } |
 | `wait` | effect | the wait step: the run pauses there and continues later, in the same run, with the effects after it. Only on a save or a date trigger — a button cannot wait, and a schedule runs its effects inside a loop. The effects after it see the record as it was at the passage: the wait does not re-check the state | a top-level step { stepDefinitionId: 'delay', configuration: { duration } }, in the position of the effect; a guard moves into the workflow condition so the wait stays at the top level |
 | `generate-document` | effect | the step that fills a document template with the record of the transition and attaches the PDF or Word file to its Documents tab. The template names the screen, so the record is always the one of the entity of the transition — never on a delete, when there is no record left to attach to | a step { stepDefinitionId: 'render-document', configuration: { templateKey, recordId, output? } }, with the template declared through documentTemplateContribution on the same screen |
+| `portal-invite` | effect | the step that gives the guest whose address is in `field` access to the record of the transition in the portal, with `role` when given — never on a delete, when there is no record to invite to. It only runs when the screen of the entity is a portal subject that lets automations invite: which screen goes to the portal, what the guest sees and whether automations may invite are the organization's exposure decisions, handed back by the plan, never written by it. Requires kernel ^2.73.0 (^2.89.0 with a role) | a step { stepDefinitionId: 'portal-invite', configuration: { subjectCollection: <collection>, subjectRecordId: <the record's id>, email: <the record's field>, role? } }, and on the screen — by the organization — portal: { subject: 'self', fields, invites: { automation: true } } |
+| `portal-revoke` | effect | the step that takes the guest whose address is in `field` off the record of the transition. Taking access away exposes nothing, so it needs no door, and it also runs on the delete of the record | a step { stepDefinitionId: 'portal-revoke', configuration: { subjectCollection: <collection>, subjectRecordId: <the record's id>, email: <the record's field> } } — requires kernel ^2.73.0 |
 | `scope 'field'` | invariant | the field's own rule — evaluated as the person types AND on the write path, which throws | field { logic: { validate: 'if(<expression>, null, "<message>")' } } — the expression RETURNS the error message, and null (or an empty text, or false) accepts the value. This is the only invariant the platform enforces before the document exists, and it is why a blocking rule is written as a field rule |
 | `scope 'record'` | invariant | the step that validates a whole object against the entity schema — INSIDE a flow, so after the write that started it | a step { stepDefinitionId: 'validate-object' } with a ValidateStepConfig, plus an 'exit' on the branch that refuses. It reports the record that is already wrong; it does not undo the write. The write path itself carries FIELD rules only |
 | `scope 'transition', enforcement 'blocks'` | invariant | the write path: the field's own rule, and the record action that refuses the gesture | field { logic: { validate: 'if(<expression>, null, "<message>")' } } — which the repository THROWS on, before the document is written — plus, on a user-action transition, the action's disabledWhen / hiddenWhen over `record.<field>` and the flow's own condition, which is evaluated before the flow's upsert |
@@ -1798,6 +2027,82 @@ invariant you declared with `enforcement: 'blocks'`, negated and joined. That is
 invariant can sit on a gesture, and writing the action without it gives a button that fires a flow whose
 condition silently discards it.
 
+**A passage that cannot be undone says so.** `irreversible: true` on a user-action transition gives its action
+`danger: true`, and `confirm` — the question, required with it — gives `confirmMessage`. `confirm` alone asks
+before a passage that can be undone, without the destructive look. It is not `terminal`: that one speaks of a
+state with no way out, this one of a gesture. The model refuses an irreversible passage that another chain of
+transitions undoes, and a question on a save or a clock, where nobody is there to answer it.
+
+**"Every enrollment of this class" is `via`.** An `update-record` on another entity says which records with
+`via` — the reference field of that entity that points at the record of the transition, like an aggregation's
+`via` — and may narrow them with `where` (fixed values, equality only); the value written is a literal.
+Without `via` it is refused: nothing says which records. It does NOT become steps of the transition's flow:
+`validate_domain_model` answers a `followUps` entry, a workflow of its own on the save of the record when the
+state makes exactly this passage (`old` in `from`, now in `to`), running a top-level paged `Loop`
+(`loop.query`) with a `map` and an `upsert` per record. That is the only shape with no ceiling: a button's flow
+cannot pause between pages, and a plain `query` stops at 100 records without an error.
+
+**A `delete-record` with `via` is narrower, because it cannot be undone.** Only a child the record OWNS goes
+(a `composition` relationship); an associated record exists on its own, and its gesture is to unlink — an
+`update-record` writing the reference as `""`. A person's gesture that deletes must declare `confirm`, and the
+plan draws its action with `danger`. The follow-up's body is a `remove` per record, with the id of the loop's
+item; paging by id is what keeps removing inside the loop safe. On a transition triggered by the delete of the
+parent it follows `<collection>.deleted` instead, reading the state the record was in — that is the cascade
+`onDelete: "cascade"` refuses to promise. A transition whose `steps` come back empty needs no workflow of its
+own: its `followUps` are all of it.
+
+**"Cancelling asks for the reason" is `asks`.** A user-action transition declares what the gesture asks
+before it fires — `asks: [{ key, label, type, required?, default? }]`, `type` one of `text`, `number`,
+`date`, `boolean`, `option` (with `lookup`) or `reference` (with `target`) — and an effect reads the
+answer by its key (`value: "reason"`). The key is never a field of the entity, or the effect could not tell
+them apart. The plan gives the action `promptParameters: true`, `parameterDefaults` from each `default` and
+the workflow `parameters` to declare beside `recordId`; in the flow the answer is
+`event.<key>` and the record's fields are `event.recordId.<field>`. A question no effect and no
+guard reads is warned: the person answers and nothing happens.
+
+**Someone else decides: `approvals` and the `decision` trigger.** `behavior.approvals` declares that a state
+waits for a decision — `{ entity, state, title, message?, permission, dueInDays? }` — and each transition out of
+it with `trigger: { kind: "decision", outcome }` is what one outcome does. The outcomes are the kernel's own,
+`approved`, `rejected` and, with a deadline, `expired`: they are already translated, and an outcome written in
+the model would be a button no office could read in its language. `validate_domain_model` answers `approvals`:
+ONE workflow per approval, on the save that brings the record INTO the state, with an `approval` step and a
+branch per decision transition — the decisions are never workflows of their own. It pauses, so it can never sit in
+a button's flow. Requires `kernel: "^2.110.0"`.
+
+**Nothing happened in time: the `timeout` trigger.** `trigger: { kind: "timeout", after: "15d" }` is the passage
+that happens because the record stayed in `from`: on entering the state a `wait-for` waits for the save that
+takes it out, at most that many days, and only when it times out does the passage run (`timeoutWait` in
+`validate_domain_model`). No scan of every record, no date field invented for it. Requires
+`kernel: "^2.113.0"`. A `wait` effect is refused on both triggers: their effects run in a
+branch, after the pause, where nothing pauses again.
+
+**One action key, one button — or a switch.** Two transitions may share `trigger.action` only when they are the
+inverse pair of one entity (A → B and B → A) and exactly one says `turnsOn: true`: that is a switch, and the plan
+gives ONE action with `activeWhen` (on in the `to` of the one that turns it on), a `disabledWhen` that holds
+only when neither passage can happen, and `switchOf` with a branch per transition for its single workflow. A
+switch flips; it does not confirm or ask. Any other shared key is refused — it used to install one of the two
+buttons and lose the other.
+
+**Inviting to the portal is a passage; the portal itself is not.** `{ kind: "portal-invite", field, role? }`
+invites the guest whose address is in `field` — a plain text field of the record of the transition — to that
+record, and `{ kind: "portal-revoke", field }` takes the access away (on the delete of the record too; an invite
+there is refused, there is nothing left to invite to). The model never says what the guest SEES: the screen's
+`portal` declaration — `subject: "self"`, the `fields` that leave the office and `invites: { automation: true }`
+— comes back in the plan's human decisions, because exposure is the organization's call. Until the screen opens
+that door every invite from a flow fails with `portal.invite.automation-closed`. Both steps require
+`kernel: "^2.73.0"` (`"^2.89.0"` with a role).
+
+**The text arrives as catalog, not as text.** Every text a person reads — an entity label and its plural, a field label, a section, a state option, a key or invariant message — is written in ENGLISH. With target "extension" it becomes the `en` message bundle of the package, and every other language is a translation of the same keys. For an extension the plan answers
+`messages`: the namespace, and one line per key with its English text and where the reference goes. Every
+title, label, section, list option and key or invariant message in the plan is already that reference. The key
+comes from the structure (`screen.<collection>.singular`, `field.<collection>.<field>`,
+`list.<collection>.<option>`, `rule.<collection>.<field>`), never from the text, so rewriting a label does not
+cost the translations; a reference your package already declares is kept as it is. Declare `messages.entries` as
+the `en` bundle and copy the references verbatim. Other languages are more bundles with the same keys — the plan
+does not translate. A field invariant arrives as the field's `validate`, with the reference in place of the
+sentence. A `notify` effect carries its `title` and `message` — both required — and the plan answers them in
+`notifications`, ready for the step's configuration; who receives it stays yours to declare.
+
 ### 8.1 Declaring one
 
 A `screen` declares an entity: a collection, its fields, its title. The platform draws the list, the
@@ -1865,7 +2170,7 @@ Beyond `key`, `label`, `type`, `order` and `required`, the properties that decid
 | `options`, `optionsAllowUserAdd`, `optionsColored`, `multi` | a `select`'s choices — fixed by you, or extendable by the organization |
 | `lookupCollection` | the `select` reads a list the organization owns. Declare the list in `lookups` |
 | `refEntity`, `refDenormKey` | a `reference`'s target, and the name expressions navigate it by |
-| `defaultValue` | what a new record is born with. Seeds only — the person can still change it |
+| `defaultValue` | what a new record is born with. Seeds only — the person can still change it. Applied when a field is ABSENT on creation by the form, the portal, the agent's `create_record`, the bulk import and your screen seeds; never on update. The `upsert` step and a script's `upsert()` write only what they are given — send the field when an automation creates the record |
 | `autoValue: { pattern }` | a generated code: `A` letter, `0` digit, `*` either, anything else literal (`AA-0000`). Not repeated among the records already loaded, and still editable. For a code that must truly not repeat, declare a key — or a sequence |
 | `autoValue: { pattern, sequence: { scope?, resetBy? } }` | a NUMBER the record receives when it is created, from a counter advanced in the same transaction that writes it: two records never get the same one, and the field is read-only from then on — the form shows it disabled, and an automation, a script, the agent or the portal that writes it is refused. In `pattern`, `YYYY` is the year (in the organization's time zone) and the one run of `0` is the number with leading zeros, as a minimum width (`'YYYY/000000'` → `2026/000123`); empty, the plain number. `scope`: `'tenant'` (default) or `'parent'` — one counter per parent record, which needs `parentFieldKey`. `resetBy`: `'never'` (default) or `'year'`, which demands `YYYY` in the pattern. Only a top-level `text` (the formatted number) or `number` (the integer, no pattern, no yearly reset) field. A number is never reused: deleting a record leaves its gap. Records created before the declaration keep no number. A package declaring it declares `kernel: '^2.76.0'` or later |
 | `logic` | the expressions: `compute`, `validate`, `hiddenWhen`, `disabledWhen`, `onChange` (§9) |
@@ -1874,8 +2179,9 @@ Beyond `key`, `label`, `type`, `order` and `required`, the properties that decid
 | `rules` | `validate` (`check`, `pattern`, `minLength`, `maxLength`, `message`) and `format` (`preset`, or `pattern` + `replacement`). `check` and `format.preset` name a preset, held like `mask` (see `masked` above). A requirement that depends on other fields is an expression in `logic.validate` |
 | `showInList`, `listLabel`, `listIcon`, `listOrder` | whether and how the field appears on the list card |
 | `filterable` | the field becomes a filter on the list |
-| `searchable` | the field's value becomes a search term of the record, kept by the server — besides the title, which always is, without declaring it. A `reference` contributes the title of the record it points to, and stays current when that record is renamed; a `select`, the option label. Search matches the start of each word, ignoring accents and case, and a punctuated number by its digits. Only on `text`, `textarea`, `masked`, `select`, `reference`: a date, a number or a checkbox is filtered (`filterable`), not searched, and `check` refuses it. Kernel `^2.95.0` |
+| `searchable` | the field's value becomes a search term of the record, kept by the server — besides the title, which always is, without declaring it. A `reference` contributes the title of the record it points to, and stays current when that record is renamed — when that record's own title is a reference, it is the title of the record at the end (one hop); a `select`, the option label. Search matches the start of each word, ignoring accents and case, and a punctuated number by its digits. Only on `text`, `textarea`, `masked`, `select`, `reference`: a date, a number or a checkbox is filtered (`filterable`), not searched, and `check` refuses it. Kernel `^2.95.0` |
 | `hiddenInForm` | keeps a field out of the form without deleting it |
+| `visibleIn` | where the field is drawn: a list of `form`, `card`, `portal`. `['card']` is a field an automation fills — shown on the card, never typed; `['form']`, typed but never on the card; `[]`, kept in the record and drawn nowhere. `portal` decides only where a field that `portal.fields` already exposes is drawn by default (the field grid and the card summary); it never exposes anything, and a `field` node of a `portal.template` that names the field still draws it. Absent, `hiddenInForm` and `showInList`/`listIcon` decide as before; present, it wins over them, and `check` refuses one that contradicts it. A static declaration, unlike `hiddenWhen: 'true'`: everything that does not evaluate expressions can read it. Kernel `^2.141.0` |
 | `contact: 'email' \| 'phone'` | the field holds a way to reach someone. It is what lets `notify` write to its value (`recipientAddresses`, `recipientPhones`, §10) — nothing else does. Only on a one-value `text` or `masked` field. Kernel `^2.78.0` |
 | `file: { extensions, maxSizeMb }` | what a `file` field accepts — the size is in megabytes |
 | `optionsFilter: { where: [{ path, op, value }] }` | offers only the options that match what the form already holds — the breed by the pet type, the city by the state. On a `reference`, `path` is a field of the target screen; on a `select`, one of `key`, `label` (`label` answers in the reader's language, so prefer `key`). `op` is one of `eq`, `neq`, `in`, `contains`, `startsWith`. `value` is `{ field }` — a field of this screen, which may cross a reference (`client.city`) — or `{ literal }`. Conditions are ANDed. While a compared field is empty the list is empty, and changing it clears a choice it no longer offers, down the chain. A FORM rule only: a workflow, an import or the agent can still write any value. `check` refuses a path the option does not have and a compared field the screen does not have. Before kernel `2.104.0` every option is offered |
@@ -1927,6 +2233,117 @@ declaration and draws the standard card, so no `kernel` range is required. The o
 the card in the Form Design ("Card" tab); an update of your extension that declares a card replaces
 theirs, and one that declares none keeps it.
 
+### The order of the records — `listOrder`
+
+Leave it out and the list shows the most recently created record first. Declare it when the screen is
+read in another order — the installments of a contract by due date, the steps of a project by position.
+It orders the screen's own list AND the tab it becomes inside its parent, under any parent:
+
+```ts
+listOrder: [
+  { path: 'dueDate', dir: 'asc' },        // the first key decides
+  { path: 'installment', dir: 'asc' },    // the next ones break ties
+]
+```
+
+A key is a field of the screen of type `text`, `masked`, `number`, `currency`, `date`, `time`, not `multi`, or one of
+`createdAt`, `updatedAt`; at most 3 keys. A `select` or a `reference` cannot order the list: it
+stores the option key and the record id, and the list would follow an order no label explains. A record
+with an empty key goes last in both directions, and a full tie falls back to the creation date and the id,
+so the list never reshuffles between reads.
+
+The order is applied in memory, never by the database: a query on the parent link ordered by another
+field would need a composite index per screen. The child tab already reads up to the parent's records in a
+window; the screen's own list, with an order declared, stops loading more as the person scrolls and orders
+the most recently created records in that window — the search still reaches older ones. In the portal, a
+key on a field the screen does not expose (or `createdAt`) is dropped before it reaches the guest.
+
+An order written in code — `useEntityList({ sortRecords })` — wins over the declared one. `check`
+refuses a field the screen does not have, a type that does not order, a repeated key and an unknown
+direction. A kernel older than 2.137.0 ignores the declaration and shows the most recent first,
+so no `kernel` range is required. The organization can change the order in the Form Design ("Card"
+tab); an update of your extension that declares an order replaces theirs, and one that declares none
+keeps it.
+
+### Totals per group — `rollups`
+
+Every way of summing has a ceiling: a field `aggregation` reads 500 children, a query 300 records, a
+report scans 2,000. Above them a total per group comes back partial — and a trial balance, a stock per
+product or a balance per account is useless partial. A rollup is a total per group that the KERNEL keeps,
+exact with any number of records:
+
+```ts
+screens: [{
+  key: 'journalLines',
+  fields: [/* … company, account, date, debit, credit, status … */
+    { key: 'period', type: 'text', logic: { compute: "substring(date, 0, 7)" } }, // the month, STORED
+  ],
+  rollups: [{
+    name: 'by-account-month',
+    label: label('rollup.by-account-month'),
+    groupBy: ['company', 'account', 'period'],
+    where: [{ field: 'status', equals: 'posted' }],
+    measures: [
+      { key: 'debit', op: 'sum', field: 'debit' },
+      { key: 'credit', op: 'sum', field: 'credit' },
+      { key: 'lines', op: 'count' },
+    ],
+  }],
+}]
+```
+
+On every write of a record — form, import, automation, script, agent — the kernel updates the group the
+record left and the group it entered in one transaction. It keeps, per record, what that record adds to
+its group, and starts from the record AS IT IS NOW, not from the event: a duplicate event, two concurrent
+writes and a record moved to another month all end in the exact number. No index is needed.
+Declaring (or changing) a rollup on a collection that already has records fills it in on the server.
+
+What follows from groups that are values of the record, and what `check` refuses:
+
+- `groupBy`: 1 to 4 STORED fields of the screen, of type `text`, `masked`, `number`, `currency`, `date`, `time`, `checkbox`, `select`, `reference`,
+  never `multi` nor `derive`. There is no date granularity: the month (or the year) is a `compute`
+  field you declare, which is stored. A record with any grouping field empty stays OUTSIDE the rollup —
+  the list screen tells how many.
+- `measures`: `count`, `sum`; at most 6. A sum takes a field of
+  type `number`, `currency` (a value stored as text is not summed); a count takes none.
+  There is no average, min or max: an average is a calculated measure of the report (sum ÷ count), which
+  stays right at any level of grouping, and a minimum cannot be kept by subtraction.
+- `where`: up to 4 equalities (`{ field, equals }`, text, number or boolean, in the
+  field's own type).
+- at most 10 rollups per screen, each with a unique `name`. Changing a rollup (its
+  keys, measures or conditions — not its label) counts it again from scratch; removing it deletes its groups.
+  The limit is of the SCREEN, adding yours, the organization's and those other extensions add through
+  `screenPatches` (below): each rollup costs one transaction on every record write that touches it. Kernels
+  before 2.159.0 keep only 5: a screen that declares more needs
+  `kernel: "^2.159.0"`, or `check` refuses it.
+
+A report reads it with `dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }`: one row
+per group, already summed. Group and filter by the rollup's keys, and SUM its measures — a report `count`
+would count groups, and a report `avg` would average sums, so both are refused; to count records, sum the
+count measure. A path through a reference (`company.name`) is refused too: the group keeps the id, and the
+report shows its label.
+
+Who reads it depends on how the screen restricts its records:
+
+- **No restriction:** the read permission of the collection.
+- **Restricted per person** (`memberVisibility.userFields`): also the permission that sees every record. A
+  group mixes everyone's records, and its total would count what the rule hides.
+- **Inheriting from a root** (`memberVisibility.inheritFrom`): the read permission of the collection is
+  enough. The kernel keeps every rollup of that screen one group per ROOT — the root the record is stamped
+  with, never a field you group by — and each person receives the groups of the roots they see, whole: the
+  accountant of companies A and B gets A and B, and asking for C returns no rows. Nothing to declare. If your
+  `groupBy` does not include the root, the screen keeps one group per root and value, and the report adds
+  them back by your keys. Needs kernel 2.160.0; an older one refuses the report to whoever
+  does not supervise the root.
+
+A report's own `access.permission` is required on top of these, as in any report.
+
+Rollups need kernel 2.157.0 — declare `kernel: "^2.157.0"` or later, or `check`
+refuses the package: an older kernel would drop the declaration. A report over a rollup needs
+2.158.0 (capability `dataset.rollup`). The organization can edit the rollups in the Form
+Design ("Totals" tab); an update of your extension that declares rollups replaces theirs, and one that
+declares none keeps them.
+
 ### Keys — what cannot repeat
 
 A screen with no key accepts duplicates, and that is the default on purpose: two identical rows are
@@ -1958,7 +2375,7 @@ must not repeat, or when you need a scope, a comparison, or a value that is requ
 | `kind: 'primary'` | that, plus the key is an ADDRESS: a write with no `id` can find the record by it, and repeating it changes the record instead of being refused (see "A primary key as an address" below). At most one per screen, and never optional |
 | `fields` | keys of fields of THIS screen, in order — and the order is part of the value |
 | `scope: 'tenant' \| 'parent'` | `tenant` (default) is the whole organization; `parent` is unique WITHIN one parent record — the item numbered 1 of EACH order — and it needs `parentFieldKey` |
-| `normalize` | how two values count as the same: `trim` (on by default), `caseInsensitive`, and `formatPreset` — `digits` makes `123.456` and `123456` one value |
+| `normalize` | how two values count as the same: `trim` (on by default), `caseInsensitive`, and `formatPreset` — `digits` makes `123.456` and `123456` one value; `alphanumeric` keeps letters too (uppercased), which is what a code that may carry letters needs — a Brazilian CNPJ is alphanumeric since 2026, and `digits` would make two of them collide |
 | `sparse` | on by default: a record with no value reserves nothing, so forty records with an empty field do not collide in the void. `false` makes the value required |
 | `message` | the reference of what the person reads on the conflict |
 
@@ -2085,6 +2502,11 @@ A record without a readable `createdAt` is closed, not open forever. Requires
 `kernel: "^2.68.0"`: an older kernel ignores the declaration and the records would
 stay editable forever, so `check` refuses the package instead.
 
+**From the domain model**, the window is `editWindow` on the entity, in the same shape. The plan puts it on
+the screen and warns about every transition a person, a clock or a date fires that writes such a record —
+its state or a field, or deletes it under `delete: true` —, because once the window closes that flow is
+refused too. A model that leaves out a window the package declares is told so: the plan never removes it.
+
 ### Record visibility — who reads EACH record
 
 A collection's permission answers per COLLECTION: whoever has `<collection>.read` reads every record
@@ -2141,7 +2563,9 @@ permissions.
 What it does NOT hide: an **aggregate** stored on a parent (`aggregation`) is computed over every
 child, so a count of restricted children shows on a parent everyone reads — do not aggregate a secret.
 The same goes for a **name read through a reference** (`<denormKey>.<field>`) and shown on another record. And the
-workflow execution history keeps what each step returned.
+workflow execution history keeps what each step returned — every member sees the status of a run, and
+what each step received and returned only those who manage automations, who already read the whole
+organization through the workflows they write.
 
 On an update of your extension, what your package declares wins; what it does NOT declare removes
 nothing — dropping the restriction is a person's decision, with `screens.member-visibility` in the
@@ -2150,6 +2574,69 @@ and yours there ("Record visibility" tab).
 
 Requires `kernel: "^2.75.0"`: an older kernel ignores the declaration, and
 every member who reads the collection would read every record, so `check` refuses the package instead.
+
+#### Inheriting visibility from a root record
+
+The records that BELONG to a restricted record — a client's invoices, a chart's prescriptions, the
+routing slips of a confidential letter — are not restricted by the parent's declaration: whoever reads
+their collection reads them all. Declare that a screen INHERITS instead:
+
+```ts
+// clients:  memberVisibility: { userFields: ['handler', 'team'] }
+// invoices: memberVisibility: { inheritFrom: { field: 'client' } }   // a reference field of this screen
+// payments: memberVisibility: { inheritFrom: 'parent' }              // the screen's parentFieldKey
+```
+
+A member reads an inheriting record exactly when they can read its ROOT: named by the root's
+`userFields`, holding the root's supervision, or as owner or system administrator. `inheritFrom` excludes
+`userFields` and `bypassPermission` — who reads and who supervises are the root's, and an inheriting
+screen gets no `<collection>.read-all` of its own.
+
+- **Handover is immediate.** Each record stores its root's id once, taken from its own reference; the
+  security rules read the root at access time. Change who the client names and every invoice of that client
+  follows at once, with no record rewritten.
+- **Chains.** A screen may inherit from a screen that itself inherits — payment → invoice → client —, up
+  to 3 steps. The platform follows the chain to the root at the end; a cycle or a deeper chain does not
+  resolve, `check` refuses it, and the screen fails closed.
+- **Moves.** Pointing a record at another source moves it to that source's root. Every record that inherits
+  through it follows, re-stamped by the server in the background within seconds.
+- **Same root.** A record that inherits cannot point, in a reference field, at a record of another root of
+  the same chain — an invoice of client A with a cost centre of client B is refused, on every path that
+  writes. That includes a reference to the screen itself (a parent account, a parent task): a tree stays
+  inside one root. A reference to the root screen itself is not checked: pointing at another client is data.
+- **Writing.** A record is created with its root derived from its own data — never from who is logged in —,
+  so a workflow with no person behind it, the AI agent and an import reach the same root. A record whose
+  root cannot be derived (the reference is empty, or its source has no root yet) is refused, like an empty
+  required field. Creating under a root the writer cannot see is refused too.
+- **Lists.** A member who reads more roots than one query can carry sees them through parallel queries
+  of 10 roots each, merged; whoever supervises the root reads the collection unfiltered.
+- **Records that existed before.** When a screen starts inheriting, the server stamps its existing
+  records in the background; until it reaches one, that record is visible only to whoever supervises.
+- **Fails closed** when the inheritance does not resolve (the field is not a single reference, the chain
+  loops), when the record has no root stamped yet, and when the root record is deleted.
+
+**The working container.** One root screen per organization may declare itself the working container —
+`memberVisibility: { userFields: [...], container: true }`. Each person then picks, at the top of the app,
+one of the records of that screen they can see, and the screens that inherit from it show only that record's
+data; a new record has the reference to it filled in and hidden. It narrows what the person already sees and
+never grants anything. The AI agent takes the same scope per call (`container` on the record tools), and an
+agent access can be limited to some containers, which even root supervision does not lift. Requires
+`kernel: "^2.156.0"`.
+
+**Unique keys and numbering per root.** On an inheriting screen, `keys[].scope: 'root'` makes a key unique
+within the record's root, and `autoValue.sequence.scope: 'root'` keeps one counter per root:
+
+```ts
+keys: [{ name: 'tax-id-per-client', kind: 'unique', fields: ['taxId'], scope: 'root' }],
+fields: [{ key: 'number', type: 'text', autoValue: { pattern: '0000', sequence: { scope: 'root' } } }],
+```
+
+The same person can be an employee of two clients; their tax id never repeats inside one. `check` refuses
+the root scope on a screen that does not inherit.
+
+Requires `kernel: "^2.153.0"` for `inheritFrom`, `kernel: "^2.154.0"` for a chain — an older kernel
+would close the screen to everyone but whoever supervises — and `kernel: "^2.155.0"` for the root scope, which an
+older kernel would read as the whole organization.
 
 ### Relationships, and where a screen shows up
 
@@ -2164,10 +2651,12 @@ every member who reads the collection would read every record, so `check` refuse
 | `dataCollection` | install the screen over a collection that already exists, instead of creating one. `fields` is still the complete schema of it |
 | `eventPrefix` | the prefix of the events this collection emits, which is what workflows subscribe to (§10) |
 | `listActions`, `viewActionIds`, `cardActionIds` | the platform's own record gestures by key; your `actions` by `templateId` |
+| `titleNew` | the title of a record being created — the tab, the form heading and the list's create button — as a whole phrase. Absent = the platform's "New" followed by `titleSingular`, which reads wrong for half the nouns of a language with grammatical gender ("Novo Empresa"). Declare it as a reference, translated in each bundle like the other titles. An update of your package that does not declare it keeps the phrase the organization wrote in Form Design |
+| `allowImport` | the list of this screen — and its tab inside the parent — offers **Import** from a file. Absent = not offered, and the server refuses the import. See "Bulk import" below |
 | `memberWritableFields` | fields ANY member may write on a record someone else created — the door for per-person state (read, liked, saved) that the default permission would close |
 | `authorCanDelete` | whoever created the record deletes it, without an administrator |
 | `editWindow` | how long after creation the record may still be changed — and, with `delete: true`, deleted. Its documents freeze with it. Enforced by the security rules, not only the form; see "Edit window" above |
-| `memberVisibility` | which members read EACH record: the ones it names in a member reference (`userFields`), plus whoever has `bypassPermission` — or the derived `<collection>.read-all`. Enforced by the security rules and every server path that hands a record to a person; see "Record visibility" above |
+| `memberVisibility` | which members read EACH record: the ones it names in a member reference (`userFields`), plus whoever has `bypassPermission` — or the derived `<collection>.read-all`; or, with `inheritFrom`, whoever reads the root record it belongs to. Enforced by the security rules and every server path that hands a record to a person; see "Record visibility" above |
 | `portal` | what an outside guest sees: `subject` (`'self'` for the screen whose records receive guests, `{ field }` for a reference that leads to it, `'parent'` to inherit from the parent, `'public'` for records every guest of the organization reads, read-only — section 4; requires `kernel: "^2.94.0"`), the `fields` that leave the organization — nothing else does — and `documents` to expose the documents someone marked as shared. `visibleWhen` is a field expression on the WHOLE record that decides which records leave (`type == "revenue"`) — false or invalid, the record is not in the portal, and neither is anything that reaches the guest through it; requires `kernel: "^2.61.0"`. `create: { fields, when? }` lets the guest create records, filling only those fields — the link to the subject is set by the server from what the guest already sees, never from what they send; it is refused on the `'self'` screen. `when` is a field expression on the record the new one belongs to plus `actor` (`"partner" in actor.portalRoles`) — only guests for whom it holds create (section 4); requires `kernel: "^2.89.0"`. A `reference` there (or in `edit.fields`) whose target screen is in the portal is chosen among the records the guest sees, and the server refuses any other id (section 4). A field the guest does not send starts with its `defaultValue`, as in the organization's form — which is why a required field with a default may stay out of `create.fields`. A derived field (`logic.derive`) is computed when read and never stored, so it cannot be in `fields` nor in `create.fields`: the guest would always see it empty, and the package is refused. `uploads: { types }` lets the guest ATTACH documents — choosing one of those types (none listed = any the organization has), never creating one, and never deleting; it requires `documents`. `edit: { fields, when?, onlyOwn? }` lets the guest CHANGE records: only those fields, and only fields that are also in `fields` (a guest never overwrites what they cannot see); never the link to the subject; `when` is a field expression on the WHOLE record (`status == "draft"`) checked by the server on every change — invalid means closed —, and `onlyOwn` limits it to records the guest created in the portal. `invites: { automation: true }`, on the `'self'` screen only, lets workflows invite guests to its records with `portal-invite` (section 10). `documentLinks: { expiresInMinutes }` hands guests short-lived signed document links instead of the permanent one (section 4); requires `kernel: "^2.77.0"`. `trackViews: true` has the server record every time a guest opens a record or gets a document link — an Audit trail entry and `<collection>.portalViewed` (sections 4 and 10); requires `kernel: "^2.79.0"`. `actions: [key]` offers the record's own actions (`viewActionIds`, by `key`) as buttons on the guest's open record — conditions checked by the server on the whole record with `surface == "portal"`, the workflow run as the guest, only its `status` returned (section 4); requires `kernel: "^2.81.0"`. `referenceTitles: [field]` lets an exposed `reference` carry the title of the record it points to even when that record's screen is not in the portal — only the title leaves, and it follows the target (section 4); requires `kernel: "^2.84.0"`. `template: { card?, detail? }` draws the portal's list card and open record from nodes — emphasis, sections, fixed text — using only exposed fields; it arranges, never exposes (section 4) |
 | `auditActions` | which actions are audited. Absent = all. Declare it when a machine writes the collection, or the audit log drowns in one entry per ingested document |
 | `seed` | records the extension delivers ready to use — a catalog with attributes of its own. See "Preloaded records" below |
@@ -2197,9 +2686,12 @@ an extension adds its vocabulary there the same way, without declaring the list:
 
 ```ts
 lookups: [{ collection: 'documentTypes', label: label('lookup.document-types'), seed: 'required', options: [
-  { key: 'Invoice', label: 'Invoice' },
+  { key: 'acme_signed_receipt', label: label('document-type.signed-receipt') },
 ] }]
 ```
+
+An attached document stores the type's `key`; the Documents tab — in the office and in the portal —
+shows the option's `label` in the reader's language, so the key can be an identifier.
 
 `seed: 'required'` and seeding a platform list require kernel `^2.71.0`. Keep the
 option `key` stable — it is what every record already stores. `tagLists` declares tag collections the same
@@ -2273,6 +2765,36 @@ and its configuration are untouched; you own only the fields you added, and unin
 those. `cardActionIds` and `viewActionIds` let you hang your own actions on it; they are **added** to
 what the organization configured, never substituted.
 
+A patch can also declare `rollups` — exact totals per group over the target collection, for YOUR reports.
+The module that asks the question is rarely the module that owns the records: the tax module needs totals
+over the invoice items the documents module owns, and it is the tax module that declares them.
+
+```ts
+screenPatches: [{
+  target: 'src-invoice-items', targetKind: 'sourceId',
+  fields: [{ key: 'asm_segregation', type: 'select', /* … */ }],
+  rollups: [{
+    name: 'asm-segregation',
+    groupBy: ['company', 'month', 'cfop', 'asm_segregation'],
+    where: [{ field: 'status', equals: 'authorized' }],
+    measures: [{ key: 'revenue', op: 'sum', field: 'revenue' }],
+  }],
+}]
+```
+
+- Same declaration and same rules as a screen's `rollups` (see "Totals per group"). It may group by the
+  fields of the patch and by the fields of the target screen; `check` verifies the ones it can see — the
+  patch's own — and lets the target's pass.
+- The installation stamps your extension as the owner of each rollup. An update of the screen's owner keeps
+  them; uninstalling your extension removes them (and their groups) and nothing else; installing fills them
+  in over the records that already exist.
+- The `name` must be free on the target screen, and the screen must stay within 10 rollups
+  counting every author — both are checked when the organization installs, and refused with who holds the
+  name or the slots. Prefix the name with something of your extension (`asm-`), as you do with field keys.
+- Your report reads it as any rollup: `dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }`.
+- Needs kernel 2.159.0 — declare `kernel: "^2.159.0"` or later, or
+  `check` refuses the package. Do not write `ownerPluginId`: the installation stamps it, and `check` refuses it.
+
 ### Changing the shape of data you already wrote
 
 That needs a `migration`: code that runs once per organization, in the server sandbox (§10),
@@ -2283,7 +2805,7 @@ migrations: [{
   id: 'fill-invoice-number',       // permanent identity — this, not the version, is what is recorded as applied
   version: '1.2.0',
   name: label('migration.fill-number'),
-  sourceTs: MIGRATION_SOURCE,      // TypeScript with no import/export/require
+  sourceFile: './scripts/fill-invoice-number.migration.ts',   // or a list, merged as in §10
   phase: 'after',                  // 'before' only when the old field must still exist
   runOnInstall: false,
   required: true,
@@ -2297,11 +2819,22 @@ exist, because after the package converges the old one is no longer writable.
 
 ### Bulk import — what a file does to your screen
 
-Anyone with `record-import.run` sees **Import** on the list of a screen where they can create
-or change records. They pick a CSV or JSON file (up to 50000 rows), map each column to a
-field, simulate, and import. You declare nothing to get this, and you cannot turn it off for a screen: the
-gate is the permission, given by the organization, plus `<collection>.create` / `.update` charged on
-EVERY row.
+A screen offers **Import** only when it declares `allowImport: true` — absent, there is no button and the
+server refuses the import, whoever asks. The organization can turn it on or off for any screen, yours
+included, in Form Design ("Actions" tab); an update of your package that does not declare `allowImport`
+keeps the organization's choice, and one that declares it wins. Declare it on the screens whose records
+someone brings in bulk (a customer base, a product catalog), never on the ones a machine fills or whose
+records only make sense one at a time.
+
+Where it is declared, the screen's collection gains its own permission, `<collection>.import` ("Import from
+a file", which requires `<collection>.read`), offered in Profiles next to the four of every collection. A
+person sees the button with `record-import.run` AND `<collection>.import` AND permission to
+create or change records there. They pick a CSV or JSON file (up to 50000 rows), map each
+column to a field, simulate, and import. The declaration does not replace the permissions, and the server
+charges all of them: `record-import.run` says the person uses bulk import at all,
+`<collection>.import` says on WHICH screens, and `<collection>.create` / `.update` is charged on EVERY row.
+A screen without `allowImport` has no `<collection>.import` — granting it is not possible, so a rule like
+`hasPermission('<entity>.import')` is false there for everyone but the owner.
 
 Each row is written on the server, in batches of 100, through the same path as the
 "Upsert record" step and `create_record` over MCP. So everything you declared holds, with no code of yours:
@@ -2326,8 +2859,8 @@ Each row is written on the server, in batches of 100, through the same path as t
 
 **Importing into a parent's tab.** The same **Import** shows on the tab of child records inside a parent —
 the native child-screen tab, and a contributed tab drawn with `useEntityList(sourceId, { parent })` and
-`RecordListSurface` — when the list is locked by ONE `reference` field to a single record (not `multi`,
-not several fields). Nothing to declare:
+`RecordListSurface` — when the CHILD screen declares `allowImport` and the list is locked by ONE
+`reference` field to a single record (not `multi`, not several fields). Nothing else to declare:
 
 - **The link to the parent is not a column.** It is left out of the mapping, and the server writes it on
   every row with the record that is open, after checking that the person can read that record (the parent's
@@ -2402,8 +2935,8 @@ no statements, no assignment, no side effects.
 
 | Slot | What is in scope |
 |---|---|
-| `compute`, `validate`, `derive` | the record's fields at the root, plus `value` (= `self`) — the field's own value. These three run on the client AND on the server, so they must not depend on anything else. A `derive` also sees the `compute` results; the reverse cannot happen, because `compute` runs on save and no derived value exists there |
-| `hiddenWhen`, `disabledWhen`, `onChange` of a field | the above, plus `isNew` and `isDirty`. Client only |
+| `compute`, `validate`, `derive` | the record's fields at the root, plus `value` (= `self`) — the field's own value. These three run on the client AND on the server, so they must not depend on anything else. All three see the record as it is stored: a declared field the write does not carry is the stored value on an update and `null` on a create — and a declared field the stored record never got is `null` on read — so `coalesce(discount, 0)` and a rule "required when X" hold over the agent, the `upsert` step and a script as they do in the form. The `filter` of an `aggregation` sees each child the same way. A name that is not a declared field is still an error, and the expression is skipped. A `derive` also sees the `compute` results; the reverse cannot happen, because `compute` runs on save and no derived value exists there |
+| `hiddenWhen`, `disabledWhen`, `onChange` of a field | the above, plus `isNew`, `isDirty` and `surface` (`form`; `card` on the list card, where `hiddenWhen` is evaluated only for a field that declares `visibleIn`). Client only |
 | an action's expressions | the form's current values at the root, plus `record` (as stored, `{}` when new), `isNew`, `isDirty`, `permissions`, `surface` (`detail` / `list` / `parentTab`), `relation` (`none` / `owned` / `related`), `user`. A single `reference` field is navigable (`orderId.sellerId`, `orderId.customerId.regionId`) — see below. Client only |
 | `badge.when` | each record's fields at the root, plus `user` |
 | a report's `dataset.includeWhen` | each row's fields at the root, a reference navigated by the name of the record it points at (`client.city`), and `id`. Every path the expression names exists, and is `null` when the record has no value for it — so a field nobody filled in is empty, never an error. Server only, running as the reader: `hasPermission` answers for the person who opened the report |
@@ -2534,7 +3067,7 @@ logical negation. On top of them:
 | Group | |
 |---|---|
 | Logic | `if(cond, a, b)`, `coalesce(...)`, `isEmpty(v)`, `isNull(v)`, `isNotNull(v)` |
-| Text | `concat(...)`, `lower`, `upper`, `trim`, `length`, `contains(v, s)`, `startsWith`, `endsWith`, `indexOf`, `substring(v, start, end)`, `replace(v, s, r)`, `split(v, sep)`, `join(a, sep)`, `interpolate(template, ...)` |
+| Text | `concat(...)`, `lower`, `upper`, `trim`, `length`, `contains(v, s)`, `startsWith`, `endsWith`, `indexOf`, `substring(v, start, end)`, `replace(v, s, r)`, `split(v, sep)`, `join(a, sep)`, `interpolate(template, ...)`, `padLeft(v, width, fill)` / `padRight(v, width, fill)` — a fixed-width column, cut when longer |
 | Numbers | `round(v, decimals)`, `sum(a)`, `avg(a)`, `min`, `max`, `abs`, `ceil`, `floor`, `sqrt` |
 | Dates | `today()`, `now()`, `addDays(v, n)`, `formatDate(v, fmt, timeZone?)`, `dateDiff(a, b, unit)`, `dayOfWeek`, `isWeekend`, `year`, `month`, `day` |
 | Business days | `addBusinessDays(v, n, calendars)`, `businessDaysBetween(a, b, calendars)`, `isBusinessDay(v, calendars)`, `nextBusinessDay(v, calendars)` — see below |
@@ -2543,6 +3076,14 @@ logical negation. On top of them:
 | Check digits | `mod97(text)` — the ISO 7064 mod 97-10 remainder, computed over the text so a 20-digit number keeps every digit; letters A–Z count 10–35, anything else (or empty) is `null`. Move the check digits to the end first: `mod97(concat(substring(d, 0, 7), substring(d, 9, 20), substring(d, 7, 9))) == 1` checks a CNJ number, `98 - mod97(base + "00")` computes them |
 | Objects | `object(k, v, ...)`, `delete(key, target)` |
 | Access | `hasPermission(pattern)` |
+
+Numbers compute as decimals, on a screen and in a workflow alike: the result of `+ - * / % ^`, of
+`sum`/`avg` and of an aggregated field is settled to 15 significant digits, so
+`0.1 + 0.2 == 0.3` is true and `totalDebit == totalCredit` holds for amounts equal to the cent — no
+`round` needed. Comparisons settle their operands too, so a total stored with a binary residue still
+compares equal. Nothing is rounded to cents: `0.654` stays `0.654`. `round(v, decimals)` rounds the written
+decimal half away from zero — `round(1.005, 2)` is `1.01`, `round(-2.5)` is `-3`. A Script is plain
+JavaScript and keeps binary arithmetic: compute money there in integer cents.
 
 An empty value never makes an expression fail, on a screen or in a workflow: a member of `null` is
 `null`, so `isEmpty(output.query.first.title)` over a query that found nothing is `true`. A path
@@ -2588,7 +3129,7 @@ collection that never counts business days pays nothing for the capability.
 
 The complete set the installed platform resolves, derived from it rather than from this table:
 
-`if`, `concat`, `lower`, `upper`, `trim`, `length`, `isEmpty`, `isNull`, `isNotNull`, `coalesce`, `onlyNumber`, `isCPF`, `isCNPJ`, `mod97`, `isEmail`, `contains`, `startsWith`, `endsWith`, `indexOf`, `substring`, `replace`, `split`, `join`, `interpolate`, `formatMoney`, `formatCPF`, `formatCNPJ`, `round`, `sum`, `avg`, `first`, `last`, `delete`, `today`, `now`, `addDays`, `formatDate`, `dateDiff`, `addBusinessDays`, `businessDaysBetween`, `isBusinessDay`, `nextBusinessDay`, `dayOfWeek`, `isWeekend`, `year`, `month`, `day`, `object`, `hasPermission`, `map`, `abs`, `ceil`, `floor`, `min`, `max`, `sqrt`
+`if`, `concat`, `lower`, `upper`, `trim`, `length`, `isEmpty`, `isNull`, `isNotNull`, `coalesce`, `onlyNumber`, `isCPF`, `isCNPJ`, `mod97`, `isEmail`, `contains`, `startsWith`, `endsWith`, `indexOf`, `substring`, `padLeft`, `padRight`, `replace`, `split`, `join`, `interpolate`, `formatMoney`, `formatCPF`, `formatCNPJ`, `round`, `sum`, `avg`, `first`, `last`, `delete`, `today`, `now`, `addDays`, `formatDate`, `dateDiff`, `addBusinessDays`, `businessDaysBetween`, `isBusinessDay`, `nextBusinessDay`, `dayOfWeek`, `isWeekend`, `year`, `month`, `day`, `object`, `hasPermission`, `map`, `abs`, `ceil`, `floor`, `min`, `max`, `sqrt`
 
 **Same name, two engines.** A field or action expression and an automation are evaluated by different
 engines, and a few functions answer differently — the served `microteia://expression-functions` lists them:
@@ -2652,6 +3193,116 @@ one that reacts to an entry of the organization's Audit trail (`event.severity`,
 or an automation writes to the trail never does, which is what keeps the trigger from feeding itself.
 Steps that would write back to the trail (`register-audit`, `remove`) are refused in that workflow —
 each step's catalog entry lists the triggers it refuses in `excludedTriggers`.
+
+### Receiving e-mail — `mail.received` and `mailFilter`
+
+`mail.received` (requires kernel 2.131.0 or later) runs when an e-mail arrives in a mailbox
+connected to the workflow. The workflow never reads a mailbox: the KERNEL does — over IMAP every
+5 minutes at most, keeping where it stopped, or as the message arrives when the
+person forwards to an address of the platform. The workflow only declares what it wants, and is the same
+for both:
+
+```ts
+workflows: [{
+  templateId: 'wf-intake',
+  eventName: 'mail.received',
+  mailFilter: { from: ['*.example.gov', 'notices@example.com'], subject: ['notice', 'summons'], hasAttachments: null },
+  subscribable: true,
+  condition: { kind: 'AlwaysTrue' },
+  steps: [/* event.from, event.subject, event.text, event.attachments… */],
+}]
+```
+
+- **`mailFilter`** — between lists AND, inside a list OR, empty list = no restriction. A sender is a full address,
+  a domain (`example.gov` or `@example.gov`, subdomains included) or a subdomain wildcard (`*.example.gov`).
+  Subject terms match anywhere, ignoring case and accents. At most 30 terms per list.
+- **`fromSetting` / `subjectSetting`** (kernel 2.132.0 or later) — the key of a list
+  setting your extension declares (`settingsSection`, a `stringList` property). When the organization fills it
+  in, it REPLACES `from` / `subject`; when it is empty, your terms apply. Use it for any list the organization
+  should adjust: an update of your package rewrites the whole workflow, an organization setting it never touches.
+- **`subscribable`** — without it, only the organization's own mailboxes can feed the workflow. With it, each
+  member may connect their personal mailbox to it. Set it only on a workflow that is safe to receive anyone's e-mail.
+- The payload is the message: `event.from`, `event.fromName`, `event.to`, `event.cc`, `event.replyTo`, `event.subject`, `event.date`, `event.text`, `event.html`, `event.truncated`, `event.messageId`, `event.mailboxId`, `event.mailboxOwnerId`, `event.attachments`, and
+  `event.id`. Each attachment is `{ name, contentType, size }`; the bodies are cut at a ceiling, and
+  `event.truncated` says so.
+- The package carries the workflow, never a mailbox: the organization connects mailboxes after installing, in
+  **E-mail mailboxes**. The first read never delivers what was already in the mailbox, and the same message is
+  delivered at most once to each workflow, even if several mailboxes or reads see it.
+
+### Narrowing a save — `changeType` and `changedFields`
+
+A `<collection>.saved` fires on every save, creation and change alike. Two properties narrow it without
+writing a condition:
+
+```ts
+workflows: [{
+  templateId: 'wf-paid',
+  eventName: 'invoices.saved',
+  changeType: 'updated',            // 'created' | 'updated'; absent = both
+  changedFields: ['status'],        // runs only when one of these fields changed
+  /* … */
+}]
+```
+
+- A field **changed** when its value differs from `old` — compared by value, so a map saved with its keys in
+  another order did not change. On CREATION a field counts as changed when it arrives filled in: a record
+  created already "paid" is the same news as one that became "paid".
+- The run that a filter leaves out is recorded as skipped, like one whose `condition` was false.
+- It applies to `.saved` only; on any other trigger it is not read.
+
+### Paths, failures and retries
+
+A **`Switch`** node (table below) is the decision that is not yes/no — "by status", "by amount range". Its
+cases are evaluated in order and only the first that holds runs; write the most specific first.
+
+Any catalog step (`type: 'Action'`) may declare what happens when IT fails:
+
+```ts
+{ id: 'charge', stepDefinitionId: 'http-request', type: 'Action', /* … */
+  onError: { retries: 2, action: 'continue' } }
+```
+
+- **`retries`** (0 to 3) tries again inside the same run, waiting a little longer each time (1s, 2s, 3s). A
+  retry never starts if the wait would cross the run's time budget. A step that already wrote something
+  before failing writes it again — retry only what is safe to repeat.
+- **`action: 'continue'`** moves on to the next step instead of ending the run, and publishes the failure as
+  the step's output: `failed: true` and `error`. Read it in a later `Condition` or `Switch`
+  (`output.charge.failed`) to decide what to do.
+- Absent, a failure ends the run, as it always has.
+
+`changeType`, `changedFields`, `Switch` and `onError` need kernel 2.108.0 or later. An earlier kernel does
+not refuse them — it ignores them, and the workflow runs differently from what you wrote —, so
+`validate_plugin` refuses a package that uses one with a `kernel` range starting below that version.
+
+### Branches at the same time — `Parallel` and `loop.concurrency`
+
+```ts
+{ id: 'lookup', stepDefinitionId: '', type: 'Parallel', order: 1, enabled: true, configuration: {},
+  parallel: { branches: [
+    { id: 'r1', label: 'Tax id', steps: [/* http-request to one API */] },
+    { id: 'r2', label: 'Credit', steps: [/* http-request to another */] },
+  ] } }
+// after it: output.<step inside a branch>.…, or output.lookup.branches.r1
+```
+
+A **`Parallel`** node runs its branches AT THE SAME TIME and continues when every one finishes. It buys time,
+never capability: use it when each branch waits for something outside — an API, an AI model. Three calls of
+3 s take 3 s, not 9.
+
+- **A branch does not see its neighbour.** Each runs in its own context; a step inside a branch reads what
+  came before the node and before it in the same branch — never the other branch, which has no order with it.
+  After the node, the outputs of every step of every branch are available.
+- **Variables:** a variable changed in two branches keeps the value of the branch further down the list, and
+  the run history records the conflict. Keep each branch to its own variables.
+- **Failure:** one failing branch fails the run — after the other branches finish (a step that already wrote
+  is not undone).
+- **`exit`** inside a branch ends the workflow after the join.
+- Nothing that **pauses** goes inside (`delay`, `approval`, `wait-for`, a paged loop): `validate_plugin` refuses it.
+
+A list loop takes **`concurrency`** (1 to 10): that many items run at the same time, each in its own context,
+and the output keeps the ORDER OF THE ITEMS. Not with `loop.query` (a paged loop runs a page at a time).
+
+`Parallel` and `loop.concurrency` need kernel 2.127.0 or later.
 
 ### A workflow that runs on a schedule
 
@@ -2766,13 +3417,15 @@ member is `event.sellerId.memberId`, not `event.sellerId`.
 | `Action` | Runs one entry of the platform's step catalog, named by `stepDefinitionId`. Its inputs are `configuration`. |
 | `Condition` | A control node: `condition` decides which of `branches.whenTrue` / `branches.whenFalse` runs, and the flow converges after. `stepDefinitionId` is empty. |
 | `Delay` | **Not a step type of its own.** It is in the union for compatibility, and a step declared with it stops the flow at that point — `validate_plugin` refuses it. To wait, use the `delay` catalog step (`type: 'Action'`, `stepDefinitionId: 'delay'`, §10); to act at a time, a workflow with `eventName: 'schedule'`. |
-| `Loop` | A control node: `loop: { source, itemName, outputName, body }` runs `body` once per item and publishes the collected outputs under `outputName`. `stepDefinitionId` is empty. |
+| `Loop` | A control node: `loop: { source, itemName, outputName, body }` runs `body` once per item and publishes the collected outputs under `outputName`. With `loop.query` it reads a query page by page instead, pausing between pages, and publishes `processed` and `pages`. `stepDefinitionId` is empty. |
 | `Script` | Runs a script, named by `configuration.scriptId` as a `Literal` — a `templateId` of your own package, or `<extension-id>/<source-id>` for a script another extension exports (§3). |
 | `SubWorkflow` | Calls another workflow, named by `configuration.targetWorkflowId` as a `Literal` — again a `templateId`, or a qualified reference. |
+| `Switch` | A control node: `switch: { cases: [{ id, label?, condition, steps }], otherwise }` takes the FIRST case whose condition holds — only that one — or `otherwise` when none does, and the flow converges after. `stepDefinitionId` is empty. |
+| `Parallel` | A control node: `parallel: { branches: [{ id, label?, steps }] }` (2 to 8 branches) runs EVERY branch at the same time and continues when all finish; it publishes `branches.<id>` with the output of each branch's last step. `stepDefinitionId` is empty. |
 
 `stepDefinitionId` names an entry of the platform's **step catalog**. These are the ones the kernel
-brings; an extension may contribute more to the `workflow.step` point, so a package that declares a
-dependency may name an id that is not listed here.
+brings; an extension may declare more with `automationStep` (see "Your own step"), named
+`<package id>/<key>` — one from another extension requires it in `dependencies`.
 
 | `stepDefinitionId` | What it does | Takes | Publishes |
 |---|---|---|---|
@@ -2783,18 +3436,25 @@ dependency may name an id that is not listed here.
 | `validate-object` | Checks an object against a screen's rules before anything is written. | `validate`: Validate | _(named at runtime)_ |
 | `exit` | Ends the flow here, successfully. Takes nothing. | — | — |
 | `delay` | Pauses the run and continues it later, in the same run — `duration` (`30m`, `4h`, `2d`) or `until`. Top level only, and only in a run started by an event. | `duration?`: String, `until?`: Date | `resumeAt` |
+| `approval` | Stops the run and asks people to decide (`assigneeMembers`, `assigneesFrom`, `assigneePermission`); the first decision resumes it with `outcome` as the output, and the deadline (`dueInDays`) resumes it with `onTimeout`. Top level only, and only in a run started by an event. | `title`: String, `message?`: String, `assigneeMembers?`: EntityReference, `assigneesFrom?`: Expression, `assigneePermission?`: String, `outcomes?`: String, `dueInDays?`: Number, `onTimeout?`: String, `portalGuests?`: Boolean, `escalateAfterDays?`: Number, `escalateToPermission?`: String, `remindEveryDays?`: Number, `quorum?`: String | `outcome`, `decidedBy`, `decidedByName`, `decidedAt`, `comment`, `taskId`, `votes`, `delegations` |
+| `wait-for` | Stops the run until the next `eventName` (a record's `.saved`/`.deleted`) of `recordId` arrives — only one that satisfies `until` (an expression on `event.<field>`), when given — or until `timeoutInDays`. Publishes `matched`, `timedOut`, `record`, `eventId`, `arrivedAt`. Top level only, and only in a run started by an event. | `eventName`: String, `recordId`: String, `until?`: String, `timeoutInDays?`: Number | `matched`, `timedOut`, `record`, `eventId`, `arrivedAt` |
 | `call-workflow` | Runs another workflow of this package. `waitForResult` decides whether this flow waits. The target may be a `Literal` id or come from an earlier output; `params` carries the parameters in bulk. | `targetWorkflowId`: String, `params?`: Expression, `waitForResult?`: Boolean | _(named at runtime)_ |
 | `script` | Runs one of your `scripts` in the server sandbox. | `scriptId`: String | _(named at runtime)_ |
 | `ai-detect-workflow` | Asks a model which callable workflow fits a free text, reading their descriptions. No match is a success with `found` false. | `text`: String, `connectionId?`: String | `found`, `workflowId`, `workflowName`, `candidates` |
-| `ai-extract-parameters` | Asks a model to fill the parameters of a target workflow from a free text. Publishes `params`, plus `params.<key>` when the target is a `Literal`. | `text`: String, `targetWorkflowId`: String, `connectionId?`: String | `params`, `filled` |
+| `ai-extract-parameters` | Asks a model to pull data out of a free text: the parameters of a target workflow (`targetWorkflowId`), or the `fields` declared on the step itself (`key: what it is`, one per line). Ending a field with `[a|b|c]` CLASSIFIES: the answer comes out exactly as listed, or empty, and `matched.<key>` says which. Publishes `params`, `params.<key>` and `filled`. | `text`: String, `fields?`: String, `targetWorkflowId?`: String, `connectionId?`: String | `params`, `filled`, `matched` |
+| `ai-generate` | Writes a text with the organization's AI from `prompt` (an expression can bring the record in) and optional `instructions`. Publishes `text`, cut at `maxCharacters` (default 2000, max 20000), and `truncated`. | `prompt`: String, `instructions?`: String, `maxCharacters?`: Number, `connectionId?`: String | `text`, `truncated` |
 | `query` | Asks the database. Publishes `count`, `results`, `first`, plus `first.<projection>`. | `query`: Query | `count`, `results`, `first`, `hasMore`, `cursor` |
+| `run-report` | Runs one of the organization's reports by its key (`report`), answering its filters with `param.<key>` or `prompts`. Publishes `total` (first measure), `totals.<measure>`, `count`, `groups`, `rows` (raw keys, capped), `complete`, `link` (`rep:<key>`) and `table` (header and rows as the organization reads them: option labels, record titles, numbers). With `file` (`xlsx`, `pdf` or `csv`) it also writes the report to Downloads and publishes `fileId`, `fileName`, `fileUrl`. With `snapshot: true` (kernel 2.124.0+) it stores the result for a snapshot series and publishes `snapshotId`. | `report`: String, `file?`: String, `snapshot?`: Boolean, `prompts?`: Expression | `total`, `totals`, `count`, `groups`, `rows`, `rowsTruncated`, `complete`, `totalExact`, `scanned`, `name`, `link`, `table`, `fileId`, `fileName`, `fileUrl`, `snapshotId` |
 | `upsert` | Writes one record. An `id` in the object means update, no `id` means insert — or, with `matchPrimaryKey: true`, update the record that holds the same `primary` key. | `upsert`: Upsert | `id`, `created`, `record` |
 | `remove` | Deletes one record. | `remove`: Remove | `id`, `removed` |
 | `render-document` | Fills a document template (`document.template`, or the organization's own on the same key) with a record and attaches the PDF or Word file to its Documents tab. The template names the screen; `recordId` must be a record of it. `portalShared: true` attaches it already shared with the portal (see "Sharing documents with the portal" in section 10). Publishes `documentId`, `name`, `url`, `format` and `emptyFields`. | `templateKey`: String, `recordId?`: String, `payload?`: Expression, `belongsTo?`: String, `output?`: String, `fileName?`: String, `documentType?`: String, `destination?`: String, `expiresInDays?`: Number, `portalShared?`: Boolean | `documentId`, `name`, `url`, `format`, `emptyFields`, `destination`, `expiresAt` |
 | `share-documents` | Shares the documents a record already has with the portal guests who can see that record (`shared: true`, the default), or stops sharing them (`false`). `collection` and `recordId` name the record; `documentId` narrows it to one document — one not attached to that record fails the step — and `documentType` to one type. Idempotent. Publishes `matched`, `changed` and `shared`. | `collection`: String, `recordId`: String, `shared?`: Boolean, `documentId?`: String, `documentType?`: String | `matched`, `changed`, `shared` |
+| `save-mail-attachment` | Saves the attachments of a received e-mail to the Documents tab of a record (kernel 2.133.0+). `message` is the e-mail — `event.id` in a `mail.received` flow —, `collection` and `recordId` name the record (its screen must have documents); `nameContains` and `contentType` (e.g. `application/pdf`) narrow which attachments. The e-mail is kept for 32 days after it is delivered; past that the step fails. No matching attachment is a success with `count` 0. Publishes `count`, `documents` and `tooLarge`. | `message`: String, `collection`: String, `recordId`: String, `nameContains?`: String, `contentType?`: String, `documentType?`: String | `count`, `documents`, `tooLarge` |
+| `read-document` | Reads the text of one document in the Documents tab of a record (kernel 2.135.0+): a PDF with a text layer, or a text file (`text/*`, JSON, XML). `collection`, `recordId` and `documentId` name it — in a `<prefix>_document.saved` flow they are the screen, `event.parentId` and `event.id`; after `save-mail-attachment`, the record you saved to and an id from `documents`. `pages` picks PDF pages (`1`, `1-3`, `2,4`; empty is all) and `text` separates them with a form feed, so `text.split('\f')` gives one page each. `layout` is `flat` (one line, what the Data Processor sends) or `lines` (the PDF's line breaks — usually what a parser of a known layout wants). It reads, never writes. A scanned PDF has no text layer: that is a success with `hasText: false`, for a condition to route to a person. A password-protected PDF, an image, a missing file and a text above 100,000 characters fail the step — never a cut text. Publishes `text`, `hasText`, `pageCount`, `pagesRead`, `name`, `contentType`, `size` and `sha256` (of the content read — use it to skip a file already imported). | `collection`: String, `recordId`: String, `documentId`: String, `pages?`: String, `layout?`: String | `text`, `hasText`, `pageCount`, `pagesRead`, `name`, `contentType`, `size`, `sha256` |
+| `mail-search` | Searches the most recent e-mails of a mailbox read over IMAP (kernel 2.133.0+) — `mailbox` is its id, typically `event.mailboxId`; only office mailboxes, or a member's mailbox that member connected to this flow. Narrow with `from` (address, domain or `*.domain`), `subject` and `days` (default 7, up to 30); `limit` up to 50, or 20 with `includeBody`, which adds each e-mail's text (cut at 10,000 characters) and attachment list. Nothing in the mailbox is marked, and the trigger's read position does not move. Publishes `count`, `messages` and `first`. | `mailbox`: String, `from?`: String, `subject?`: String, `days?`: Number, `limit?`: Number, `includeBody?`: Boolean | `count`, `messages`, `first` |
 | `portal-invite` | Invites `email` to the portal, to the record `subjectRecordId` of `subjectCollection` — the same invitation as Settings › Portal. Only on a screen declaring `portal: { subject: 'self', invites: { automation: true } }`. Idempotent per e-mail and record; `sendEmail` (on by default) sends the welcome e-mail only to whoever was just invited. Publishes `guestId`, `created`, `granted` and `emailed` (see "Inviting to the portal" in section 10). | `subjectCollection`: String, `subjectRecordId`: String, `email`: String, `displayName?`: String, `role?`: String, `sendEmail?`: Boolean, `requiredClaimName?`: String, `requiredClaimValue?`: String, `requiredClaimNormalize?`: String | `guestId`, `created`, `granted`, `emailed`, `inviteId`, `roleChanged` |
 | `portal-revoke` | Removes the access of `email` to the record `subjectRecordId` of `subjectCollection` in the portal, at once — with `allSubjects`, the whole invitation, if they have that record. Someone without access changes nothing. Publishes `guestId` and `revoked`. | `subjectCollection`: String, `subjectRecordId`: String, `email`: String, `allSubjects?`: Boolean | `guestId`, `revoked` |
-| `http-request` | Calls a REST API and waits for the answer (kernel 2.101.0+). `request` is a literal `HttpRequestSpec`: `method`, `url` (with `{name}` placeholders filled by `pathParams`), `query`, `headers`, `body` (`none`, `json`, `json-from`, `form`, `text`), `timeoutSeconds` (1–120), `failOnHttpError`, `responseType` and `responseSample`; every value inside is an ordinary mapping. Only `https` to a domain the office allows in Settings › Integrations — the package cannot allow one. Secrets never go in the package: name an office credential by key in `connection` (kernel 2.102.0+), which the office creates with that key; a secret-looking header with a literal value is refused. Publishes `ok`, `status`, `headers`, `body`, `durationMs`, `error`, `timedOut`, plus `body.<path>` from `responseSample`. With `mode: 'async'` (kernel 2.103.0+) the request goes to a durable queue and the flow does not wait: the step publishes only `dispatchId`, temporary failures (network, timeout, 408, 429, 5xx) are retried up to `retries` times (0–5, default 3), and the workflow named in `targetWorkflowId` — a `workflow.called` flow of this package, with its other parameters as `param.<key>` — receives the result in a parameter named `response` (`ok`, `status`, `headers`, `body`, `error`, `attempts`, `dispatchId`). | `request`: HttpRequest, `targetWorkflowId?`: String | `dispatchId`, `ok`, `status`, `body`, `headers`, `durationMs`, `error`, `timedOut` |
+| `http-request` | Calls a REST API and waits for the answer (kernel 2.101.0+). `request` is a literal `HttpRequestSpec`: `method`, `url` (with `{name}` placeholders filled by `pathParams`), `query`, `headers`, `body` (`none`, `json`, `json-from`, `form`, `text`), `timeoutSeconds` (1–120), `failOnHttpError`, `responseType` and `responseSample`; every value inside is an ordinary mapping. Only `https` to a domain the office allows in Settings › Integrations — the package cannot allow one. Secrets never go in the package: name an office credential by key in `connection` (kernel 2.102.0+), which the office creates with that key — declare it with `httpConnection` (kernel 2.123.0+) so installing asks for it; a secret-looking header with a literal value is refused. Publishes `ok`, `status`, `headers`, `body`, `durationMs`, `error`, `timedOut`, plus `body.<path>` from `responseSample`. With `mode: 'async'` (kernel 2.103.0+) the request goes to a durable queue and the flow does not wait: the step publishes only `dispatchId`, temporary failures (network, timeout, 408, 429, 5xx) are retried up to `retries` times (0–5, default 3), and the workflow named in `targetWorkflowId` — a `workflow.called` flow of this package, with its other parameters as `param.<key>` — receives the result in a parameter named `response` (`ok`, `status`, `headers`, `body`, `error`, `attempts`, `dispatchId`). | `request`: HttpRequest, `targetWorkflowId?`: String | `dispatchId`, `ok`, `status`, `body`, `headers`, `durationMs`, `error`, `timedOut` |
 
 **A composite input is a `Literal` wrapping a whole config object, and the type is not the one its
 name suggests.** `query` really does take a `QuerySpec`; the other four do NOT take a matching
@@ -2857,6 +3517,8 @@ configuration: {
   returns up to `limit` records and publishes **`cursor`**: pass it back as `page.after` to read the next
   page; it is `null` after the last one. Every record that matches comes in exactly one page, whatever the
   filters kept in memory leave out of each read.
+- **Most sweeps want `loop.query`** (below), which keeps the cursor for you. Page by hand only when the
+  cursor has to outlive the workflow.
 - **One page per run.** A run reads a page, works through it with a `Loop`, and leaves the cursor where the
   next run reads it — typically a field of the record that drives the work (the batch above), written by an
   `upsert` and read back as `event.cursor` by a `schedule` or a `<collection>.saved` workflow. Stop when
@@ -2867,6 +3529,36 @@ configuration: {
   `cursor` and `hasMore`.
 - `page` needs kernel 2.83.0 or later: `validate_plugin` refuses it in a package whose `kernel`
   range starts below, where the option is ignored and no cursor is ever published.
+
+#### Looping over a query — `loop.query`
+
+```ts
+{ id: 'overdue', type: 'Loop', stepDefinitionId: '', order: 0, enabled: true, configuration: {},
+  loop: {
+    source: { kind: 'Literal', value: [] },     // not read when `query` is set; kept for older kernels
+    itemName: 'invoice', outputName: 'invoices',
+    query: {
+      spec: { table: 'invoices', where: [{ path: 'status', op: 'eq', value: { kind: 'Literal', value: 'open' } }],
+              projections: ['dueDate', 'customer'], limit: 50 },
+      pageSize: 50,                             // 1 to 100
+    },
+    body: [/* steps that read output.overdue.<field> for the current record */],
+  } }
+// after the loop: output.overdue.processed, output.overdue.pages
+```
+
+The loop reads one page of the query, runs `body` for each record of it, and — when there are more —
+**pauses the run until the next clock tick** with the cursor, then reads the next page in the SAME run. It goes
+through thousands of records without one run hitting the time budget.
+
+- **Pages follow the record id.** The query's `orderBy` is ignored: an order on a field that the body
+  changes would make records skip a page or come twice. Narrow with `where` instead of sorting.
+- **The result is a count**, `processed` and `pages` — not the outputs of each pass, which would be the very
+  volume the loop exists not to carry. Do what each record needs inside the body.
+- It pauses like `delay`: **only at the top level**, **only in a run started by an event, a schedule or a date**
+  — never in a workflow an action runs, nor in a test run.
+- `loop.query` needs kernel 2.120.0 or later: `validate_plugin` refuses it in a package
+  whose `kernel` range starts below, where the query is ignored and the loop ends over an empty list.
 
 **Paging is for the exceptional sweep.** Work that happens once per record is better declared per record: a
 `<collection>.saved` workflow on each item — the bulk import (§8) fires it for every row — or `dateReached`.
@@ -3157,6 +3849,184 @@ continues, and the steps after it run then, with the outputs and variables from 
 
 The `delay` step needs kernel 2.34.0 or later, and `validate_plugin` refuses a package that admits an older one.
 
+### Asking a person — the `approval` step
+
+```ts
+{ id: 'approve', stepDefinitionId: 'approval', type: 'Action', order: 2, enabled: true,
+  configuration: {
+    title: { kind: 'Literal', value: label('approval.discount') },
+    assigneePermission: { kind: 'Literal', value: 'orders.approve' },   // or assigneeMembers / assigneesFrom
+    outcomes: { kind: 'Literal', value: ['Approve', 'Reject'] },
+    dueInDays: { kind: 'Literal', value: 2 },
+  } }
+// then a Condition or a Switch on output.approve.outcome — 'approve', 'reject' or 'expired'
+```
+
+It stops the run and asks people to decide. The task appears in their **My tasks** list and they are
+notified; the first decision resumes the SAME run at once, and the chosen outcome is the step's output
+(`outcome`, `decidedBy`, `decidedByName`, `decidedAt`, `comment`, `taskId`).
+
+- **Who decides**: `assigneeMembers`, `assigneesFrom` (a path or expression giving user ids — the person
+  responsible for the record) and `assigneePermission` (everyone holding it), together. No one to decide
+  fails the step. Only an assignee decides — a manager cannot decide on someone's behalf.
+- **Outcomes** are the organization's words, one button each. The key the workflow compares is the text in
+  lower case, without accents and with hyphens (`'Approve with changes'` → `'approve-with-changes'`).
+  Absent: `approved` / `rejected`, labelled in the reader's language.
+- **Deadline**: `dueInDays` (up to a year; absent, a year). When it passes with no decision the run resumes
+  with `onTimeout` as the outcome (`'expired'` when absent) and the task leaves the list.
+- It pauses like `delay` — so the same rules: **only at the top level**, **only in a run started by an
+  event**; the step refuses BEFORE creating the task or notifying anyone where the run cannot wait.
+- **Portal guests** (`portalGuests: true`, kernel 2.125.0+): the guests who see the record of
+  the event also decide, on the record page in the portal — notified by the portal bell and e-mail. They add
+  to the members ("the client OR the manager approves"). No record, or a record outside the portal, fails the step.
+- **Reminder** (`remindEveryDays`, 1–30, kernel 2.126.0+): whoever has not decided yet is reminded every that
+  many days until the deadline — members in their task list, portal guests on the record. Never on the deadline itself.
+- **Escalation** (`escalateAfterDays` + `escalateToPermission`, kernel 2.128.0+): if nobody decides in that
+  many days, the members holding the permission also decide, and are notified — instead of expiring unseen.
+  A member can also **delegate** the task to another member from the task list; the output `delegations`
+  records who passed it to whom and why.
+- **Quorum** (`quorum`, kernel 2.125.0+): empty for the first decision, `'all'`, or a number
+  of votes on the FIRST outcome. Each person votes once; the task closes with the first outcome when it reaches
+  the quorum, or with the most voted other outcome as soon as reaching it is impossible (with `'all'`, one
+  rejection closes it). The output `votes` lists every vote (`outcome`, `decidedBy`, `decidedByName`,
+  `decidedAt`, `comment`, `via`).
+
+The `approval` step needs kernel 2.110.0 or later, and `validate_plugin` refuses a package that admits an older one.
+
+### Your own step — `automationStep` (a connector)
+
+```ts
+// manifest.contributes
+automationStep(
+  { key: 'create-contact', name: '@com.acme.crm/step.create', description: '@com.acme.crm/step.create.description',
+    icon: 'flowChart', category: 'Integration' },
+  { workflowId: 'wf-create-contact' },   // or { scriptId: 'sc-normalize' }
+)
+// in any automation: { stepDefinitionId: 'com.acme.crm/create-contact', type: 'Action', configuration: { 'param.email': … } }
+```
+
+A step of your own appears in the step list of every automation of an organization that installed the
+extension. It runs nothing new on the server: its BODY is a called workflow (`eventName: 'workflow.called'`)
+or a script of the same package, and the step is that body with a name, an icon and a place in the list.
+
+- **Inputs and outputs are the body's.** The workflow's `parameters` (or the script's `inputParams`) are
+  the step's inputs, `param.<key>` as in "Call workflow"; what the workflow returns (or the script's
+  `outputParams`) are its outputs. Nothing is declared twice.
+- **It always waits for the body** — same run, same actor, same time budget, one level of the call depth. So
+  the body **cannot pause**: no `delay`, `approval`, `wait-for` or paged loop inside it.
+- **Integrating with an API** is a body with an `http-request` step using a connection by KEY
+  (`request.connection: 'crm'`): the organization that installs creates the connection, the package never
+  carries the secret. Declare that connection with `httpConnection` (below), so the organization is told
+  before the first run.
+- If the extension is turned off or removed, an automation using the step fails AT the step, naming the
+  extension. Another extension's workflow that uses your step must list you in `dependencies`.
+- `automationStep` needs kernel 2.122.0 or later: `validate_plugin` refuses it in a package
+  whose `kernel` range starts below.
+
+### The credentials you need — `httpConnection`
+
+```ts
+// manifest.contributes
+httpConnection({
+  key: 'crm',                                   // what your http-request steps put in request.connection
+  name: '@com.acme.crm/connection.crm',
+  description: '@com.acme.crm/connection.crm.description',   // where the organization gets the secret
+  scheme: 'header', paramName: 'X-Api-Key',     // or 'bearer' | 'basic' | 'query'
+  hosts: ['api.crm.com'],                       // or '*.crm.com'
+})
+```
+
+Installing creates nothing: the secret, and the decision to trust those domains, belong to the organization.
+Instead, Extensions shows a **pending credential** — missing, sending the secret differently, not allowing a
+declared domain, without a secret, or a domain the organization does not allow for API calls — and
+"Configure" opens Integration credentials with the form filled from your declaration.
+
+- The key belongs to the ORGANIZATION, not to your extension: two extensions that declare `crm` share one
+  credential. The user of a `basic` credential is not declared — it is the organization's, like the secret.
+- `validate_plugin` closes the account: a key your workflows send in `request.connection` and you do not
+  declare is refused, and so is a fixed URL outside the domains declared for its credential.
+- `httpConnection` needs kernel 2.123.0 or later; a package whose `kernel` range
+  starts below may still use a connection without declaring it.
+
+### Waiting for a record — the `wait-for` step
+
+```ts
+{ id: 'paid', stepDefinitionId: 'wait-for', type: 'Action', order: 2, enabled: true,
+  configuration: {
+    eventName: { kind: 'Literal', value: 'acme-invoices.saved' },
+    recordId: { kind: 'Event', path: 'id' },
+    until: { kind: 'Literal', value: 'event.status == "paid"' },   // optional, on the record as it arrived
+    timeoutInDays: { kind: 'Literal', value: 15 },
+  } }
+// then a Condition on output.paid.matched — or output.paid.timedOut
+```
+
+It stops the run until the NEXT `eventName` of `recordId` arrives — a record event, `.saved` or
+`.deleted` — and, with `until`, only one that satisfies it; or until the deadline (30 days when absent, at
+most 365). The event resumes the SAME run at once with `matched: true`, `record` (the record as it arrived),
+`eventId` and `arrivedAt`; the deadline resumes it with `timedOut: true`.
+
+- `until` is the TEXT of an expression (a `Literal`), evaluated on each event against `event.<field>` — the
+  arriving record — and the run's own outputs. An event that does not satisfy it keeps the run waiting; an
+  expression that fails never matches.
+- It waits for the NEXT event: the record may already be in the state you want. Put a `Condition` before it
+  when that matters.
+- It pauses like `delay`: **only at the top level**, **only in a run started by an event**.
+
+The `wait-for` step needs kernel 2.113.0 or later, and `validate_plugin` refuses a package that admits an older one.
+
+### Numbers in a workflow — the `run-report` step
+
+```ts
+{ id: 'revenue', stepDefinitionId: 'run-report', type: 'Action', order: 0, enabled: true,
+  configuration: {
+    report: { kind: 'Literal', value: 'revenue-by-month' },      // the report KEY (rep:<key>)
+    'param.period': { kind: 'Literal', value: 'last-month' },    // one filter of the report
+  } }
+// then: output.revenue.total, output.revenue.totals.<measure>, output.revenue.link
+```
+
+It runs one of the organization's reports — the same path as the screen, its filters answered by the step —
+and publishes the NUMBERS: `total` (the first aggregate measure), `totals.<measure>`, `count`, `groups`,
+`rows` (one per deepest group, raw keys, capped), `rowsTruncated`, `complete`, `scanned`, `name` and
+`link` (`rep:<key>`, the tab a notification opens).
+
+- **Filters**: `param.<key>` one by one, or `prompts` as one object; `param` wins. An empty answer means
+  "unanswered", so the report's own default applies. A required filter left unanswered fails the step.
+- It runs **as the automation**, like `query` — no per-record visibility of a person. Send the `link`, not
+  the rows: the report screen translates each key and checks the reader's permissions.
+- **Schedule + run-report + notify** is a report subscription; a `Condition` on `totals.<measure>` before
+  the `notify` is an alert. That is what the report screen's **Subscribe** writes — there is no second scheduler.
+- **`snapshot: true`** (kernel 2.124.0+) also stores the result — groups and totals, never
+  records — with the date it was taken, and publishes `snapshotId`. A report with `dataset.kind: 'snapshot'`
+  and `dataset.table: '<source report key>'` reads those snapshots as rows (`takenAt`, the source's
+  dimensions and measures, `count`): a weekly schedule plus a series report is "open tickets per week". Summary
+  and matrix reports only; the series starts at the first snapshot, and a package cannot ship a series report.
+
+The `run-report` step needs kernel 2.111.0 or later, and `validate_plugin` refuses a package that admits an older one.
+
+### A workflow another system calls — `webhook.received`
+
+`eventName: 'webhook.received'` is started by a system OUTSIDE the organization, by HTTP. The body of the
+call is the event, shaped by the workflow's `parameters` — exactly as in a called workflow, so
+`event.<key>` autocompletes, references are hydrated and `required` parameters are checked before the run
+(a missing one answers 422 with its name).
+
+- The organization generates the address and the token on the automation's screen (`automation.manage`);
+  the token is shown once and only its hash is kept. Generating a new one invalidates the old one.
+- The caller sends `POST <address>` with `Authorization: Bearer <token>` and a JSON object (at most
+  256 KB). It answers 202 with the event id as soon as the event is published — it does not wait for the
+  run; 401 for a wrong token (and for a workflow that does not exist), 409 when the workflow is off or no
+  longer a webhook, 400 when the body is not an object.
+- The body is DATA. No field of it is ever evaluated as an expression.
+- A package ships the workflow, never the token: each organization generates its own after installing.
+- The organization may also turn on replay protection for each webhook: a delivery id header (the same
+  delivery arriving again within 24 h is acknowledged with 200 and does not run again) and, with a signature,
+  a signed timestamp (Stripe's `t=…,v1=…` is recognized as is). Design the flow so a legitimate repeated call —
+  a new delivery — is still safe to run.
+
+A package with a `webhook.received` workflow needs kernel 2.116.0 or later.
+
 ### A workflow that only exists to be called
 
 `eventName: 'workflow.called'` is the flow with no trigger of its own — the one an **action** fires,
@@ -3199,6 +4069,38 @@ field gets, so the parameter form refuses a bad value before the flow starts rat
 through it: `validate` takes `check` (a preset), `pattern` (with `flags`), `minLength` and
 `maxLength` (counted in characters), and an optional `message` that replaces the default refusal.
 `list: true` makes it many.
+
+**Receiving the processed text as it is — `fillFrom`.** A called workflow is also what the Data
+Processor and the `ai-extract-parameters` step fill from a free text, and by default a model reads that
+text into every parameter. A top-level `String` parameter with `fillFrom: 'sourceText'` receives the
+text itself instead — exactly as it arrived, and left out of what the model is asked —, and one with
+`fillFrom: 'sourceName'` receives the name of the file it came from (empty for pasted text). From a PDF, the
+text is that of the pages the person picks in the Processor — page 1 unless they choose others —, in page
+order and separated by a form feed, exactly like the `text` of `read-document`: `text.split('\f')`
+gives one page each, whichever of the two sent it. When every
+parameter has one, no model and no AI connection are involved: this is how an extension that already
+parses a known layout in a sandbox script gets the document without a model copying it. A text above
+100,000 characters is refused, never cut. Called from anywhere else (an action, `call-workflow`, MCP), the
+parameter is an ordinary `String`. Each value at most once per workflow; needs kernel
+2.134.0 or later.
+
+**Who may run it — `access`.** Running a called workflow by hand — its action button, the automation list,
+an AI agent — takes `automation.run`. A flow that not everyone with that permission should run declares
+who else must agree:
+
+```ts
+{ templateId: 'wf-adjust-salary', eventName: 'workflow.called', access: { restricted: true }, /* … */ }
+```
+
+`restricted: true` makes the flow generate its OWN permission, `workflow-<id>.run`, which the
+organization's profiles show as "Run" under "Automation: <name>" and grant like any other. `<id>` is the
+flow's `sourceId`, so the grant survives reinstalling your package and renaming the flow.
+`access: { permission: '<id>' }` asks for an existing permission instead — one of yours (§13) — when the link
+is real. Either one only restricts: `automation.run` is still required. An action has no permission of its
+own: its button follows the flow it fires, and disappears for whoever cannot run it. A script has none
+either: it runs inside a flow. The check happens at the door only — a flow this one calls through
+`call-workflow` is not checked again, so do not rely on a restricted flow staying unreachable from an
+unrestricted one you also ship. `access` means nothing on a flow with a trigger: nobody runs it by hand.
 
 ### Actions
 
@@ -3306,8 +4208,10 @@ they return.
 
 ### Scripts
 
-A script is TypeScript with **no `import`, `export` or `require`**, running in a QuickJS sandbox on
-the server. The convention is a `main` that returns the outputs:
+A script is TypeScript running in a QuickJS sandbox on the server, and the sandbox resolves **no
+module**: what reaches it has no `import`, `export` or `require` (the words in a comment or a string
+are fine). You may still write it in several files — see "A script in several files" below. The
+convention is a `main` that returns the outputs:
 
 ```ts
 async function main() {
@@ -3337,7 +4241,7 @@ budget per run is **25 queries, 25 mutations and 10 seconds**; a script that nee
 Cloud Function (§14), not a script.
 
 Keep each script in a file of its own — `<name>.script.ts`, or `<name>.migration.ts` for a
-migration — and bring it into `plugin.ts` with `?raw`, as a view is. `tsc` checks it against
+migration — and point at it with `sourceFile`, as a view is. `tsc` checks it against
 `microteia-sandbox.d.ts`, which declares exactly the globals above: a misspelled `query` field, or
 `query()` read as an array, is a red line in the editor and not a failed run on the server.
 
@@ -3346,33 +4250,187 @@ migration — and bring it into `plugin.ts` with `?raw`, as a view is. `tsc` che
 those documents directly — no scan, no index, no 300-record ceiling — and any other filter in the same
 `where` is checked against what was read. An id that does not exist is simply absent from `results`.
 
-**A script travels with both `sourceTs` and `compiledJs`,** and the compiler does not fill the second
-in for you: the sandbox never transpiles, on purpose. Produce it with the same transpiler the platform
-uses — `sucrase` is already a devDependency of this workspace:
+**A script travels with both `sourceTs` and `compiledJs`, and the compiler fills both** from
+`sourceFile`, with the platform's own transpiler — the sandbox never transpiles, on purpose. A script
+the transpiler would refuse when the organization saves it is refused by `build` instead:
 
 ```ts
-import { transpileScriptSource } from '@microteia/sdk/node';
-
-const source = /* your script, from a `?raw` import or a real file */;
-const compiled = transpileScriptSource(source);
-if ('error' in compiled) throw new Error(compiled.error);
-
 scripts: [{
   templateId: 'scr-close-invoices',
   name: label('script.close'),
-  sourceTs: source,
-  compiledJs: compiled.compiledJs,
+  sourceFile: './scripts/close-invoices.script.ts',
   inputParams: [], outputParams: [{ key: 'closed', label: label('script.closed'), type: 'Number' }],
 }]
 ```
 
+A migration is written the same way — `sourceFile` in place of `sourceTs` — and travels with
+`sourceTs` only, because the organization transpiles it when it runs.
+
+#### A script in several files
+
+Whatever can be **wrong** in a script — a reconciliation, a total, which records count — belongs in a
+file of its own that uses no sandbox global, with a test beside it, exactly like the rule of a view.
+`sourceFile` takes a list, and the compiler merges it into the one text the sandbox runs:
+
+```ts
+// scripts/reconcile.ts — no sandbox global, so "npm test" can call it
+export function reconcile(expected: number, found: number): boolean { return expected === found; }
+
+// scripts/reconcile.test.ts
+it('accepts matching totals', () => expect(reconcile(3, 3)).toBe(true));
+
+// scripts/check.script.ts — the file that runs
+import { reconcile } from './reconcile';
+async function main() { return { ok: reconcile(Number(input.expected), Number(input.found)) }; }
+main()
+
+// plugin.ts
+scripts: [{ templateId: 'check', /* ... */ sourceFile: ['./scripts/reconcile.ts', './scripts/check.script.ts'] }]
+```
+
+The merge drops the imports between listed files and the `export` in front of each declaration —
+both exist for `tsc` and for the test, not for the sandbox. Four rules, each refused by `build`:
+
+- **The file that calls `main()` goes last.** The text runs in list order, and a call placed before a
+  later file's `const` would reach it before it exists.
+- **Only listed files are imported.** An import of a package, or of a file left out of the list, is
+  refused: nothing would resolve it on the server. `import type` is fine — it vanishes.
+- **One scope.** A top-level name declared in two files of the list is refused; outside a module, a
+  second `function` of the same name would replace the first in silence.
+- **No `export default`.** A script exports nothing.
+
+The merged text — with a `// --- <file> ---` line where each file starts — is what the organization's
+administrator sees. `examples/library-example` is a script split exactly this way.
+
 Declaring `outputParams` is what lets later steps read the result by name.
+
+### End to end — a document a person attaches fills in the record
+
+The pieces of this section compose into the flow most document work wants: someone attaches a file of a
+layout you know, and the record fills itself in. `read-document` turns the file into text, a script
+parses it and writes — no model is involved, so the same file always gives the same record.
+
+```ts
+// plugin.ts — screen 'acme_bill' declares hasDocuments: true
+workflows: [{
+  templateId: 'acme-read-bill',
+  name: label('workflow.read-bill'),
+  eventName: 'acme_bill_document.saved',          // a document saved on that screen
+  version: 1,
+  condition: { kind: 'AlwaysTrue' },
+  steps: [
+    {
+      id: 'read', stepDefinitionId: 'read-document', type: 'Action', order: 0, enabled: true,
+      configuration: {
+        collection: { kind: 'Literal', value: 'acme_bill' },
+        recordId: { kind: 'Event', path: 'parentId' },   // the record the document belongs to
+        documentId: { kind: 'Event', path: 'id' },       // the document itself
+        layout: { kind: 'Literal', value: 'lines' },
+      },
+    },
+    {
+      id: 'parse', stepDefinitionId: 'script', type: 'Script', order: 1, enabled: true,
+      configuration: {
+        scriptId: { kind: 'Literal', value: 'acme-parse-bill' },
+        'param.billId': { kind: 'Event', path: 'parentId' },
+        'param.text': { kind: 'Output', stepId: 'read', outputId: 'text' },
+        'param.hasText': { kind: 'Output', stepId: 'read', outputId: 'hasText' },
+        'param.sha256': { kind: 'Output', stepId: 'read', outputId: 'sha256' },
+      },
+    },
+  ],
+}],
+scripts: [{
+  templateId: 'acme-parse-bill',
+  name: label('script.parse-bill'),
+  sourceFile: ['./scripts/bill.ts', './scripts/parse-bill.script.ts'],
+  inputParams: [
+    { key: 'billId', label: label('script.parse-bill.in.bill'), type: 'String', required: true },
+    { key: 'text', label: label('script.parse-bill.in.text'), type: 'String' },
+    { key: 'hasText', label: label('script.parse-bill.in.has-text'), type: 'Boolean' },
+    { key: 'sha256', label: label('script.parse-bill.in.sha256'), type: 'String' },
+  ],
+  outputParams: [{ key: 'status', label: label('script.parse-bill.out.status'), type: 'String' }],
+}]
+```
+
+```ts
+// scripts/bill.ts — the layout and nothing else, so "npm test" can feed it real texts
+export interface Bill { number: string; total: number; dueDate: string }
+
+const after = (lines: string[], label: string): string | undefined =>
+  lines.find((line) => line.startsWith(label))?.slice(label.length).trim();
+
+export function parseBill(text: string): Bill | null {
+  const lines = text.split('\n');
+  const number = after(lines, 'Invoice no.');
+  const total = Number(after(lines, 'Total due')?.replace(/,/g, ''));
+  const [day, month, year] = (after(lines, 'Due date') ?? '').split('/');
+  if (!number || !Number.isFinite(total) || !year) return null;
+  return { number, total, dueDate: [year, month, day].join('-') };
+}
+
+// scripts/parse-bill.script.ts — the file that runs
+import { parseBill } from './bill';
+
+async function main() {
+  if (!input.hasText) return { status: 'no-text' };
+  const seen = await query({
+    table: 'acme_bill',
+    where: [{ path: 'sourceSha256', op: 'eq', value: input.sha256 }],
+    limit: 1,
+  });
+  if (seen.count > 0) return { status: 'duplicate' };
+  const bill = parseBill(String(input.text));
+  if (!bill) return { status: 'unknown-layout' };
+  await upsert({ table: 'acme_bill', id: String(input.billId), data: { ...bill, sourceSha256: input.sha256 } });
+  return { status: 'filled' };
+}
+
+main()
+```
+
+What each choice is for:
+
+- **`layout: 'lines'`** keeps the PDF's line breaks, which is what lets a parser look for a label at the
+  start of a line. `flat` (the default) is one line, the form a model reads best. Pages are separated by a
+  form feed: `text.split('\f')[0]` is the first page.
+- **The parser is a file of its own, with a test.** Feed the test texts that `read-document` produced from
+  real files — what breaks when a supplier changes its layout is `parseBill`, and the test is where you see it.
+- **`hasText: false` is a scanned PDF**, and it is a success of the step: the script answers `no-text`,
+  and a `Condition` on `output.parse.status` may notify a person. A password-protected PDF, an image or
+  a text above 100,000 characters fails the step instead, and the run shows why.
+- **`sha256` is the file's fingerprint.** Storing it on the record is what lets the script tell the same
+  file attached twice — to this record or to another — from a new one.
+- **The beginning of the text stays in the run history**, as every step's output does — the history keeps
+  the start of a long text and how much was left out, never all of it. Every member sees that the run
+  happened; what each step received and returned only those who manage automations — whatever the
+  record's own restriction (§8, "Record visibility"). The history goes away 90 days after the run's last
+  movement: what has to last — the parsed values, the fingerprint — the script writes on the record.
+
+The text arrives two other ways, and the parser — `bill.ts`, listed in another script's `sourceFile` —
+serves both. From an **e-mail**, the flow above stays as it is after one more step: `mail.received` →
+`save-mail-attachment` saves the attachments to a record and publishes `documents` (each
+`{ id, name, url, size }`) → `read-document` with that record and one of those ids. From the **Data
+Processor**, there is no record and no file to fingerprint: a `workflow.called` workflow with a
+`String` parameter declared `fillFrom: 'sourceText'` receives the text the Processor extracted, and its
+script creates the record. The Processor joins a PDF's lines into one, so a parser meant for both
+cannot depend on the line breaks; the pages, though, arrive the same way from both — the ones the
+person picked, separated by a form feed —, so a document with the header on page 1 and the totals on the
+last one reaches the script whole when the person picks both.
+
+`read-document` needs kernel 2.135.0 or later.
 
 ## 11. Reports — questions asked of the data
 
 A report is not a screen and not an automation: it is a **question**. What it covers, how it is
 folded, what is counted. Declare one in `reports` and it shows up in the organization's report list
 the moment your extension is installed.
+
+An update of your extension replaces the reports it installed — they are read-only in the organization's
+designer, so there is no local edit to keep. Restoring an older version from the history brings the
+older reports back; `sourceRev` only matters when another extension carries the same report (see
+"Every change to an extension raises `manifest.version`").
 
 ```ts
 reports: [{
@@ -3502,11 +4560,29 @@ mean, and treat a refusal as the platform telling you it cannot answer for them.
 - `dimensions[].granularity`: `day`, `week`, `month`, `quarter`, `year`. Only meaningful over a date. **Set `timeZone`**: without it the bucket is cut in UTC, and a sale at nine at night
   on the 31st lands in the wrong month — with nothing on screen saying so.
 - `dimensions[].path` may cross a reference (`client.city`), same grammar as a query projection.
-- `dimensions[].sort`: `{ dir: 'asc' | 'desc' }` orders that level's members. `limit` keeps the
-  first N of them, and what it drops does not reappear anywhere — while the grand total still counts
-  every row scanned. So a limited level marks the result **partial**, and the platform says so on
-  screen, in the CSV and on the printed page, because rows that do not add up to their own total are
-  the one thing a reader cannot catch.
+- `dimensions[].expression`: a grouping CALCULATED on each record, in the language of `includeWhen` —
+  `dateDiff(today(), dueDate)` is "days overdue". With it, `path` is not read (write `''`); the fields
+  the expression names are hydrated and their collections checked like any path. It is evaluated once per
+  record after the row filter, and an expression that fails on a record refuses the report by name — never
+  a silent empty group. An older kernel would group everything under one empty key, so it **refuses**
+  (`dataset.dimension.expression`).
+- `dimensions[].buckets`: `{ key, label?, lt? }[]` — numeric bands over the dimension's value, read or
+  calculated. A value falls in the first band whose `lt` (exclusive upper limit) it does not reach; the
+  ONE band without `lt` takes the rest; anything that is not a number goes to the empty group, never to
+  the first band. Members keep the declared order. Limits must go up and keys be unique, or the report is
+  refused. `label` is a message reference or literal text. Aging in one dimension:
+  `{ key: 'age', path: '', expression: 'dateDiff(today(), dueDate)', buckets: [{ key: 'a', label: '0–30',
+  lt: 31 }, { key: 'b', label: '31–60', lt: 61 }, { key: 'c', label: '61+' }] }`. An older kernel groups by
+  the raw value (same numbers, a longer table), so it only warns (`dimension.buckets`).
+- `dimensions[].sort`: `{ dir: 'asc' | 'desc' }` orders that level's members by their value;
+  `{ by: '<measure key>', dir: 'desc' }` orders them by that measure in each group — the TOP N, with
+  `limit`. A group with no value in that measure goes last either way. `limit` keeps the first N, and
+  without `others` what it drops does not reappear anywhere — while the grand total still counts every
+  row scanned. So a limited level marks the result **partial**, and the platform says so on screen, in
+  the CSV and on the printed page, because rows that do not add up to their own total are the one thing
+  a reader cannot catch. **`others: true`** gathers what the limit dropped into ONE group, shown as
+  "Others" in the reader's language: the rows add up to the total again, and the result is not partial.
+  In a `matrix` the same works on the column grouping.
 - `shape.kind`: `tabular`, `summary`, `matrix`. **Grouping and showing are two different
   questions, and the fold decides how the second one is answered — never whether the first one was
   asked.** Every fold groups by `{ dimension, subtotal? }` levels, outermost first; what changes is
@@ -3532,8 +4608,10 @@ mean, and treat a refusal as the platform telling you it cannot answer for them.
     full collection.
   - `matrix`: `rows` and `columns` are those same level objects and BOTH are required. This
     version reads one level of `columns`; more than one is flattened, with a warning.
-    `emptyCell: 'zero'` writes a zero where nothing happened — the default leaves it blank, because
-    "there was none" and "there was, and it came to zero" are different statements.
+    `emptyCell` decides what a cell where nothing happened shows: `'blank'` leaves it empty,
+    `'zero'` writes a zero. Absent, it shows the value the aggregate computed — 0 for a count, a dash
+    for an average of nothing. "There was none" and "there was, and it came to zero" are different
+    statements; choose `'blank'` when your readers need to tell them apart.
   - `grandTotal: false` drops the total row, on `summary` and `matrix`.
   - **Declare only the dimensions the fold uses.** One that is neither a level nor a column is shown
     nowhere, and the platform warns whoever opens the report, naming it. It is a warning and not a
@@ -3561,6 +4639,29 @@ mean, and treat a refusal as the platform telling you it cannot answer for them.
   If you want the chart, group the list — you keep the records either way.
 - `dataset.scanLimit` asks for a smaller scan than the ceiling. Asking for a bigger one is clamped,
   never refused.
+- `presentation.drillDown`: clicking a group of a summary, a row group or a cell of a pivot opens the
+  records behind that number — same scan, same filters, same per-record visibility, so the detail never
+  shows a record the total did not count. It is on by default; `{ enabled: false }` turns it off, and
+  the server then refuses a drill asked for by hand. The "Others" group of a Top N drills into exactly
+  what it gathered. The dimension of the clicked group leaves the detail — every line would repeat it —,
+  except in "Others" and in a dimension with `buckets`, where each record shows its own value.
+- `presentation.drillDown.columns`: the dimension keys the detail shows, in order. Without it, the
+  detail shows the other dimensions plus the field each shown `sum`/`avg`/`min`/`max` measure
+  reads (`amount` for `sum(amount)`) — the parts that make up the figure. A measure with a
+  `filter` stays out: a record the filter left out would show a value the figure did not add. A
+  dimension listed here counts as shown, so `shape.fields-unused` does not warn about it. Only
+  dimension keys are accepted, never a path: a dimension is already read and already charged to the
+  reader, so the columns never widen what the report reads or who can open it. To show a field that is
+  not grouped, declare it as a dimension and list it here.
+- `presentation.drillDown.orderBy`: `[{ dimension, dir }]`, `dir` `asc` or `desc` — the order of the
+  records, applied by the server before the record ceiling, so a cut detail keeps the first ones of
+  that order. It orders by the raw value (the day, not the month bucket); a reference dimension has no
+  order. A key that is not a dimension, in either list, is warned and ignored.
+- `presentation.highlight`: `[{ measure, op, value, tone }]` paints a measure's cell when its value
+  compares true — `op` is `lt`, `lte`, `gt`, `gte`, `eq` or `neq`, `tone` is
+  `positive`, `warning`, `negative`. A tone, never a colour: the theme draws it, light or dark. The first
+  rule that matches wins, a cell with no value is never painted, and removing the rule leaves the same
+  numbers — it lives in `presentation` for that reason.
 
 ### The question the report asks the reader
 
@@ -3578,11 +4679,49 @@ Each prompt names a `path` and an `op`, and an answered one becomes one more pre
 `dataset.where`. How it is asked comes from the FIELD the path points at — a date asks with a date
 picker, a reference asks with the record chooser of the collection it points to, an option list asks
 with its options. You do not choose that, and you should not try to: it is the same control the
-organization already knows from the screen the data came from.
+organization already knows from the screen the data came from. The path may cross references: on a
+report over `orderItems`, `path: 'order.customer'` asks with the chooser of customers, the same as
+`path: 'customer'` on a report over `orders`.
 
-**A prompt left empty simply does not filter.** `required` and `default` are in the contract and
-this version acts on neither, so a report that would be wrong unrestricted needs its restriction in
-`dataset.where`, where nobody can skip it.
+To let the reader pick some of the records the report itself reads, point the prompt at `id`: on a
+report over `customers`, `{ key: 'customer', path: 'id', op: 'in' }` asks with the chooser of
+customers, and `path: 'order.id'` on a report over `orderItems` asks with the chooser of orders.
+It is the way to filter a report over a top-level entity — where `op: 'latest'` aggregates live —
+without reporting over its children and adding the same balance once per child.
+
+A reference or an option list is answered as a LIST of the chosen ones, so declare it with
+`op: 'in'`. A single value sent to an `in` prompt — a `run-report` step parameter, an agent's
+`run_report` — counts as a list of one.
+
+**A prompt left empty simply does not filter** — unless the report says otherwise:
+
+- **`required: true`** refuses to run until the prompt is answered (by the reader or by its `default`).
+  The server refuses it, not just the screen, so a widget or an agent cannot skip it either.
+- **`default`** is an `InputMapping` used when the prompt is NOT SENT — the key absent. A prompt sent
+  empty is an answer ("no restriction"), so the reader can clear the default. A `Literal` default is
+  shown filled in; an `Expression` one (`today()`) is resolved by the server. A report whose prompts
+  all have a default opens already run.
+- **`control: 'period'`** on a DATE path asks for a relative period instead of a value:
+  `today`, `yesterday`, `this-week`, `last-week`, `this-month`, `last-month`, `this-quarter`, `last-quarter`, `this-year`, `last-year`, `last-7-days`, `last-30-days`, `last-90-days`, `year-to-date`. The server turns it into a range of days counted from today in the
+  organization's time zone, weeks starting on Monday like the `week` bucket; `op` is not read.
+  `default: { kind: 'Literal', value: 'this-month' }` opens the report on the current month.
+- **Parameterised periods** fill the gaps in that list. `last-<n>-<unit>` ends with the current period,
+  inclusive — `last-12-months` in November is December to November —, and `previous-<n>-<unit>` is the
+  n CLOSED periods before it, so `previous-1-months` is `last-month`. The unit is one of
+  `days`, `weeks`, `months`, `quarters`, `years`: days roll back from today, the others are whole calendar periods
+  (ISO weeks, from Monday). `n` goes up to 7305 days, 1044 weeks, 240 months, 80 quarters, 20 years.
+  `periods: ['last-15-days', 'last-12-months', 'this-year']` limits and orders what the picker offers
+  (absent: the named list); `default` must be one of them. A `metric` with
+  `compare: 'previous-period'` sets any of them beside the window of the same length right before it.
+  The reader's picker always ends with "Custom…" — a number, a unit and "include the current period" —, so
+  `periods` chooses what is one click away, not what can be asked.
+  Either one — `periods` or a parameterised `default`, in a report or in a widget `filters` bar —
+  needs kernel 2.139.0: an older one would show an empty picker.
+- **A period the server does not recognise refuses the run** (`prompt.period.unknown`), naming the
+  prompt — it is never dropped, which would run the report over every row.
+
+A report that would be wrong unrestricted still needs its restriction in `dataset.where`, where
+nobody can skip it.
 
 ### The question asked of each row
 
@@ -3619,6 +4758,34 @@ Three properties follow from where it runs, and each one matters:
 
 It lives in `dataset`, so an older kernel that does not execute it **refuses** the report by the name
 of the token (`dataset.includeWhen`) rather than summing the rows it would have excluded.
+
+### With or without related records — `dataset.related`
+
+```ts
+dataset: {
+  table: 'clients',
+  related: [{
+    table: 'orders',            // the OTHER collection
+    via: 'clientId',            // its reference field pointing to `dataset.table`
+    mode: 'without',            // 'with' | 'without'
+    includeWhen: 'dateDiff(today(), date) <= 90',   // optional: which of them count — on the ORDER
+  }],
+}
+// clients without an order in the last 90 days
+```
+
+A record of the report enters only if it has — or has NO — records of the other collection pointing to it.
+Several entries all apply (AND). The related records are filtered by `where` (pushed to the database)
+and `includeWhen` (an expression over the related record), and nothing of theirs becomes a column: they
+only decide which records of the report count.
+
+- `via` must be a reference of the related collection pointing to the report's table; any other field is
+  refused, because "without" would compare an id that never matches and keep everyone.
+- The related collection is **read**: its `.read` permission is required like the source's, and the
+  reader's record visibility applies to it.
+- A related scan that hits the ceiling marks the result **partial** — in a "without", an unread related
+  record is a record counted too many.
+- It lives in `dataset`, so an older kernel refuses the report by the token `dataset.related`.
 
 ### What is refused, and what is only warned about
 
@@ -3665,10 +4832,27 @@ depends on (§13). It only ever restricts: seeing the report takes that permissi
 every collection it touches. It cannot grant, and that is the whole reason creating a report is
 allowed to be cheap.
 
+A report can also be a DOOR — `spec.access.restricted: true`. It then generates its own permission,
+`report-<id>.view` ("Open" under "Report: <title>" in profiles), and whoever holds it opens the
+report WITHOUT the read of the collections it touches: the director sees the payroll by department
+without opening each employee. Someone has to answer for what it shows, so the door only opens once the
+report is vouched for: when a member saves it, the server checks that they read every collection it
+touches (and see every record, on a screen that restricts records per member); for a report your package
+installs, the installation is the vouch. Editing the spec afterwards without a new vouch turns it back
+into an ordinary report. Leave the drill-down off (`presentation.drillDown.enabled: false`) when only
+the totals should go through the door: the drill lists the records behind a number.
+
 **The scan ceiling.** The query is index-free by design, so it walks documents with a ceiling. A
 report covering more than that comes back marked partial, and the platform says so on screen, in the
 CSV header and on the printed page. Do not work around it — a partial number presented as a total is
 the one failure a reader cannot catch.
+
+When the scan stops short, the **total** can still be exact: if every filter is an equality on a field of
+the record itself, and every measure is a `count`, or a `sum`/`avg` of a numeric field of the record
+(no `includeWhen`, no `related`, no `scanLimit`, no measure filter, no `distinct`, no `min`/`max`),
+the platform asks the database for the total of ALL matching records. The groups stay partial, the result
+says `totalsExact`, and the screen says the total counts every record. The `run-report` step publishes
+it as `totalExact` — check it before alerting on a total.
 
 **The collection name.** `dataset.table` is the `key` of a screen your package installs, and the
 installation rewrites it: an organization that already had that screen, with the same `sourceId`, keeps
@@ -3692,22 +4876,73 @@ and nothing for anybody to review.
 When the declared shape is not enough — a cover page, text between sections, two datasets side by
 side — write a view and compose `@microteia/report`: `useReport`, `ReportView`,
 `ReportTable`, `ReportMatrix`, `ReportChart`. They are the same components the platform uses,
-so this is composition, not reimplementation.
+so this is composition, not reimplementation. `report.spec` is what the last three take.
 
 The report still needs its `dataset`: code replaces the **presentation**, never the data. Numbers
-arrive through `useReport`, which asks the server — and that is where permission is charged. A view
-is `impl: { kind: 'code' }`, so it waits for an administrator to read and trust it (§7).
+arrive from the server — and that is where permission is charged. A view is
+`impl: { kind: 'code' }`, so it waits for an administrator to read and trust it (§7).
+
+### The report's own tab, drawn by your view — `reports[].view`
+
+A view placed in a page of its own is one more menu entry: the report list, the command palette, a
+notification link and a subscription still open the report on the standard screen. To change the
+report itself, name the view in the report:
+
+```ts
+reports: [{ templateId: 'overview', key: 'entries-overview', /* …title, spec… */, view: 'overview' }],
+views: [{ key: 'overview', title: label('view.overview'), icon: 'barChart', sourceFile: ['./views/Overview.view.tsx', /* … */] }],
+```
+
+The view replaces the BODY of the report tab — the prompt bar, the chart and the table — wherever the
+report is opened. The tab keeps the title, the warnings and Export / Print / Subscribe, and it is the
+tab that runs the report. Your view reads that run with `useReportFrame()`:
+
+```tsx
+const frame = useReportFrame();          // null anywhere but the report tab
+frame.result;                            // what the tab ran — the same thing Export writes
+frame.prompts;                           // the answers it ran with; a key absent = not run yet
+frame.run({ period: 'last-year' });      // run again: the tab remembers, Subscribe repeats it
+<ReportTable spec={frame.report.spec} result={frame.result} />
+```
+
+Ask for answers through `run`, never through `useReport`: a view that fetched its own numbers would
+show one result and export another. Sending a prompt as `null` is an answer — "no restriction" — and
+overrides its `default`. What the view shows still comes from the dataset: a figure computed in the
+view is one the CSV, the agent and an automation never see, so declare it as a measure.
+
+- `view` is the key of a view of the SAME package; `check` refuses any other. It stays in the
+  package: the organization's copy of the report does not carry it, and "duplicate to edit" yields a
+  report of the office's own, with the standard body.
+- Until the package is trusted, while it is disabled, or on a kernel older than
+  `2.138.0`, the report opens with the standard body. A view that throws while
+  rendering falls back to it too, with a warning. So the report has to be complete without the view —
+  its prompts, chart and fold are what that body draws, and what the agent and a subscription use.
+- Only the tab changes. A `report` node in a Widget DSL tree and `ReportView` draw the declared
+  body, so a view that composes its own report does not end up inside itself.
+- Clicking a number to see its records (drill-down) is a gesture of the standard body; the frame does
+  not offer it.
+
+`examples/report-view-example` has one report, drawn with period buttons and a headline above the
+platform chart and table.
+
+### Downloads — CSV, Excel and print
+
+The report screen offers **CSV**, **Excel (XLSX)** and **Print** (the browser's "Save as PDF"). The XLSX
+holds the same table as the CSV, but a number is a NUMBER cell — in a CSV it is text the spreadsheet
+guesses in the reader's language. `presentation.export`: `{ csv?, xlsx?, pdf?, fileName? }` — absent means
+all are offered; `false` hides that button (`pdf` is the print); `fileName` is the base name of the file
+(the day and the extension are appended). A partial result says so in the first line of the file too.
 
 ### What the contract names but this version does not run
 
-`schedule` (running on a timer) and `dataset.kind: 'join'`. Declaring one is not silently ignored: the platform refuses the report by
-the name of what it lacks.
+`dataset.kind: 'join'` is refused by name: the platform does not run a report over one side of a join
+and label it with the title of the whole.
 
 These are read and not acted on, and each says so as a warning rather than doing nothing:
-`shape.limit`, `presentation.fields`, `presentation.drillDown`, `presentation.export.fileName`
-(the file is always offered, and its name comes from the title), `prompts[].control`,
-`prompts[].required`, `prompts[].default`, and `dimensions[].sort.by` — of `sort`, only
-`dir` is read, and members are ordered by their key.
+`schedule` (the report still runs whenever it is opened — to deliver one on a timer, write a scheduled
+workflow), `shape.limit`, `presentation.fields`, a
+`prompts[].control` other than `'period'`, and `dimensions[].sort.by: 'label'` — a label is
+resolved on screen, in the reader's language, and the server that cuts the level never sees it.
 
 Reading any of this here is how you know it is coming, not permission to use it yet.
 
@@ -3879,7 +5114,7 @@ grammar adds only what an expression cannot say: `{{#each …}}…{{/each}}` and
 A loop repeats a list. A list field of the record works as is; records of ANOTHER screen that point
 here come from `datasets`, in the vocabulary of an aggregated field: `from` (the child screen), `via`
 (its reference field to this record), `orderBy`, `limit` (at most 100 — more than that is a report,
-§11). Address `from` by `fromSourceId` for the same reason as the screen.
+§11; a fixed-layout text template reads more, see below). Address `from` by `fromSourceId` for the same reason as the screen.
 
 `orderBy` is one field with `direction` (`orderBy: 'dueDate', direction: 'desc'`), or a list of keys in the
 form of an aggregation's `orderBy` — the first decides, the next break ties:
@@ -3904,11 +5139,35 @@ The list of keys requires kernel `^2.58.0`; an older kernel would read it as a f
 |---|---|
 | `markdown` | `pdf`, `docx` |
 | `docx` | `docx` |
+| `text` | `txt`, `xml` |
 
 A Word template carries the `.docx` in base64 (`content`, at most 512 KB
 decoded) and the fields are written inside the document itself, with the same grammar. Converting Word
 to PDF needs an office engine the platform does not run, so that pair is refused when you declare it,
 not when someone generates.
+
+A **fixed-layout text** template (`format: 'text'`) produces a file another program reads — a tax
+file, a bank remittance, an EDI message, XML: `body` uses the same grammar, but nothing is interpreted
+as markup and every merged value is written exactly as it is. `encoding` is `'utf8'` (default) or
+`'latin1'` — official programs often require it; a character Latin-1 does not have is written as
+`?`. `lineEnding` is `'lf'` (default) or `'crlf'`, and every line break of the body becomes it.
+`padLeft(value, width, fill)` and `padRight(value, width, fill)` fill a fixed-width column (`fill`
+defaults to a space) and cut what is longer, so one long value never shifts the columns after it:
+
+```text
+|0000|{{taxId}}|{{formatDate(today(), "DDMMYYYY")}}|
+{{#each invoices}}|C100|{{padLeft(number, 9, "0")}}|{{padRight(customer.name, 40)}}|
+{{/each}}|9999|{{length(invoices) + 2}}|
+```
+
+In a text template every dataset is read IN FULL, in pages, up to 10000 records — a
+month of invoices is the normal case here. `orderBy` is applied to the whole list and `limit` then keeps
+the first ones, so leave `limit` out to write every record. A list with more than
+10000 records refuses the file instead of cutting it: the receiving program would accept
+a file with part of the list as if it were complete.
+
+Requires kernel `^2.151.0`, and `^2.152.0` when the template has
+`datasets` — an older kernel cuts each list at 100. `check` refuses the package otherwise.
 
 ### Who wins
 
@@ -3932,8 +5191,14 @@ Every screen collection you install gets four permissions for free:
 `<collection>.read`, `.create`, `.update`, `.delete` — and the three writing ones already depend on
 `read`. A screen with `memberVisibility` and no `bypassPermission` gets a fifth,
 `<collection>.read-all`, which lets a member read the records that do not name them (§8,
-"Record visibility"). Declare a permission only for a capability that is not one of those, or to add a
-dependency:
+"Record visibility"). A screen with `hasDocuments` gets `<collection>.attach` ("Attach
+documents"), one with `hasNotes` gets `<collection>.annotate` ("Add notes"), and one with
+`hasTags` gets `<collection>.tag` ("Apply tags"): all require `read`, and let a person complete
+a record — attach a file, generate a document into its tab, write a note, apply or remove a tag — WITHOUT
+changing its fields. They add to `.update`, which still does all three, and they never delete, replace or
+share in the portal; `.tag` never creates or renames a tag in the tag list. That is what a
+record only an automation writes needs: no profile holds `.update`, and people still complete it.
+Declare a permission only for a capability that is not one of those, or to add a dependency:
 
 ```ts
 import { accessPermissionContribution } from '@microteia/sdk';
@@ -4031,6 +5296,13 @@ the extension is installed, removed by `microteia provision --prune` when nothin
 | a composite index your queries need | `manifest.backend.indexes` |
 
 A view calls one through `@microteia/functions`; ask `describe_host_module` for the shape.
+
+A function that writes a screen's records straight to Firestore (the Admin SDK, a seed, an import
+script) sets `createdAt` and `updatedAt` itself, as every platform path does. The list of whoever
+sees the whole collection sorts by `createdAt` on the server, and Firestore leaves out a document
+without it. If the field is missing, the platform stamps it right after the write with the document's
+creation time — a record written that way can take a moment to show up, and one already stored without
+it shows up on its next write.
 
 ### They travel inside your package — and someone approves them
 
@@ -4486,6 +5758,7 @@ it('stays modelled', () => {
 | `domain.entity.missing-title-field` | error | An entity or child without a title field: every record would read "no title". |
 | `domain.entity.child-without-parent` | error | kind "child" with no relationship that hangs it from a parent. |
 | `domain.entity.lookup-with-attributes` | warning | A list of options carrying attributes of its own — that is an entity. |
+| `domain.entity.edit-window-invalid` | error | An edit window whose minutes are not a whole number above zero, or on a list or a value object. |
 | `domain.field.duplicate` | error | Two fields of the same entity share a key. |
 | `domain.field.key-invalid` | error | A key the platform cannot store or navigate. |
 | `domain.field.snapshot-undeclared` | error | semanticType "snapshot" without both source and reason. |
@@ -4537,6 +5810,17 @@ it('stays modelled', () => {
 | `behavior.transition.permission-invalid` | error | A permission that is not "resource.action", or that names a role instead. |
 | `behavior.transition.permission-undeclared` | info | The permission is neither derived from a collection nor a kernel one: the package must declare it. |
 | `behavior.transition.without-description` | warning | A callable flow with no description: invisible to the only surface that picks a flow on its own. |
+| `behavior.transition.confirmation-not-a-gesture` | error | irreversible or confirm on a trigger no person fires: there is no button to ask. |
+| `behavior.transition.writes-after-edit-window` | warning | A person, a clock or a date moves a record that freezes: once its edit window closes, the flow is refused. |
+| `behavior.transition.irreversible-without-confirmation` | error | An irreversible passage with no question: the button would fire without asking. |
+| `behavior.transition.irreversible-with-way-back` | error | A passage called irreversible while a chain of transitions leads back to where it started. |
+| `behavior.transition.ask-invalid` | error | A question of the gesture nobody can answer (no person, no form) or that cannot be told apart from a field. |
+| `behavior.transition.ask-unused` | warning | A question of the gesture no effect value and no guard reads: the answer goes nowhere. |
+| `behavior.transition.decision-invalid` | error | A decision with no approval on its from state, an outcome that is not approved/rejected/expired, or the same outcome twice. |
+| `behavior.transition.action-shared` | error | Two or more transitions on one action key that are not an inverse pair with exactly one turnsOn: one key is one button. |
+| `behavior.transition.timeout-invalid` | error | A timeout whose `after` is not a whole number of days from 1 to the wait limit. |
+| `behavior.approval.invalid` | error | An approval on an unknown or repeated state, with no title, no valid permission, a due date out of range, or no decision leaving it. |
+| `behavior.approval.expiry-unhandled` | warning | An approval with a deadline and no transition following "expired": the record stays where it was. |
 | `behavior.guard.needs-other-records` | error | A guard that has to read other records; a condition reads only the one in hand. |
 | `behavior.effect.self-trigger-loop` | error | An effect writing the field that fires its own trigger, with nothing to end the cascade. |
 | `behavior.effect.total-not-an-aggregation` | error | A total written by a step or an expression instead of declared as an aggregation. |
@@ -4544,6 +5828,10 @@ it('stays modelled', () => {
 | `behavior.effect.wait-invalid` | error | A wait whose duration is not 30m / 4h / 2d, or longer than the engine allows. |
 | `behavior.effect.document-unsupported` | error | A document generated on a delete, or for another entity than the one of the transition. |
 | `behavior.effect.document-invalid` | error | A document effect without a template key, or with an output other than pdf / docx. |
+| `behavior.effect.record-unspecified` | error | A set-field, update-record or delete-record on another entity with no via: the model cannot say which of its records. |
+| `behavior.effect.notify-text-missing` | error | A notification with no title or no body: the step requires both, and the model is where the text comes from. |
+| `behavior.effect.fan-out-invalid` | error | An update or delete of the records of a relationship whose via is not a declared relationship (a composition, for a delete), whose where or value cannot run in a paged loop, with no event to follow, or a delete a person fires without being asked. |
+| `behavior.effect.portal-invalid` | error | A portal invite or revoke on another record, from a field that is not plain text, with a role that is not a key, or an invite on a delete. |
 | `behavior.invariant.cross-record` | error | An invariant that has to compare records by expression; only a declared key compares records here. |
 | `behavior.invariant.uniqueness-undeclared` | error | scope "collection" naming no key: uniqueness is a declared key, not an expression. |
 | `behavior.invariant.field-scope-without-field` | error | scope "field" without the field it belongs to. |
@@ -4581,20 +5869,20 @@ ERROR blocks the artifact plan; WARNING and INFO do not. Every problem carries a
 
 ### What the model cannot say, and why that is written down
 
-Of 167 mechanisms this platform has, the model's vocabulary reaches
-65 and does not reach 102. Read
+Of 198 mechanisms this platform has, the model's vocabulary reaches
+88 and does not reach 110. Read
 `microteia://domain-model/coverage` for the list, item by item, with what each one costs.
 
 | surface | mechanisms | out of reach |
 |---|---|---|
-| workflow-step | 21 | 9 |
-| step-input | 9 | 5 |
-| workflow-event | 5 | 3 |
-| extension-point | 27 | 26 |
+| workflow-step | 30 | 14 |
+| step-input | 18 | 1 |
+| workflow-event | 7 | 5 |
+| extension-point | 29 | 28 |
 | package-artifact | 15 | 7 |
-| screen-property | 37 | 18 |
-| action-property | 18 | 12 |
-| workflow-property | 14 | 5 |
+| screen-property | 41 | 21 |
+| action-property | 18 | 7 |
+| workflow-property | 19 | 10 |
 | manifest-property | 21 | 17 |
 
 That list exists because of one defect and its whole family. A `user-action` transition produced a callable
@@ -4604,8 +5892,8 @@ phases. A mechanism with no vocabulary is invisible until somebody trips over it
 attention: it is a derived list, checked by a test, so the next one shows up as a failing build instead of as a
 surprise.
 
-So when a rule needs one of them — the `query` step, a clock, a page, which record an effect
-writes — say so and hand the decision back. Translating it into something that looks similar is the one failure
+So when a rule needs one of them — the `query` step, a page, a delete across a relationship — say so and
+hand the decision back. Translating it into something that looks similar is the one failure
 mode this whole subsystem exists to prevent.
 
 Read `examples/` for first-party extensions in source form — they are the very source that produces

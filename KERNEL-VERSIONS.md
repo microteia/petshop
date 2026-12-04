@@ -1,7 +1,9 @@
 # Microteia — kernel changelog
 
 > Technical history of the Microteia platform package, newest first. One entry per `package.json`
-> version, written in the language of the change itself: what moved, where, and why it had to.
+> version, written in the language of the change itself: what moved, where, and why it had to. From
+> 9.299.0 on, each entry is assembled by `microteia release` from the Conventional Commit titles since
+> the previous version.
 >
 > **This file travels inside the package**, and `microteia unpack` replaces the copy next to your
 > `microteia.yaml` on every version. Do not edit that copy — put your own notes in `README.md`.
@@ -10,13 +12,827 @@
 > one. Release notes written for the people who use the application are a separate document and are
 > not distributed with the package.
 
-<!-- A new entry goes here, above the previous ones, in this format:
+<!-- Entries are written by `microteia release`, above the previous ones, in this format:
 
 #### [9.9.9] — YYYY-MM-DD
 
 - feat(scope): what the change makes possible.
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
+
+#### [9.308.0] — 2026-12-02
+
+- feat(extensions): an extension declares rollups on another extension's screen through screenPatches — the installation stamps it as their owner, the owner's update keeps them, uninstalling removes only them, and the per-screen limit and the rollup name are checked across every author before anything is written (#104)
+- feat(records): on a screen that inherits visibility, every rollup keeps one group per root — keyed by the record's visibilityRoot stamp, recounted once by the backfill, moved when propagation re-stamps a record, and merged back by declared keys when a report reads it, so a supervisor sees the same report as before (#103)
+- feat(reports): a rollup report on a screen that inherits visibility opens for whoever reads the collection and returns only the groups of the roots they see — a member named on companies A and B gets A and B, asking for C returns no rows, a supervisor still gets every group, and the agent's container ceiling narrows the roots (#103)
+- perf(reports): a filter answered by choosing a record reaches the database — a one-value list goes down as equality and up to 30 values as `in`, so a report on the chosen customer reads only its records and comes back complete, with the exact count still from the database (#86)
+- fix(records): a reference picker names every option it offers — the record a reference-titled option is named after is fetched for the loaded options and for what the server search finds, so a record created after the session started no longer shows "No title" (#70)
+- perf(records): a record write updates every rollup it touches in parallel instead of one after another, so a screen can keep up to 10 rollups — counted across its owner, the organization and the extensions that patch it — and stays exact within about a minute of a 300-record burst into the same group of all ten (#104)
+- fix(records): on a screen that inherits visibility, a reference to the same screen (a parent account, a parent task) must point inside the record's root — the form, an automation, the agent and an import refuse a parent of another company, and only a record pointing at itself is left out of the check (#105)
+
+#### [9.307.2] — 2026-12-02
+
+- fix(records): a declared field that a write leaves out is null in every expression over the record — compute is written, derive is read and an aggregate filter counts the child, as they already were in the form, instead of failing on an undefined variable (#101)
+
+#### [9.307.1] — 2026-12-01
+
+- fix(aggregates): a burst of child writes leaves every parent aggregate matching its children — siblings are read once per link with only the keys the aggregates use, the parent is written once under a claim that only the latest reader can settle, the trigger retries, and the clock finishes what a killed instance left (#80)
+
+#### [9.307.0] — 2026-12-01
+
+- feat(authoring): the artifact plan of an extension hands out the en message bundle and a reference in every title, label, section, option and rule message, instead of raw text (#90)
+- feat(authoring): a notify effect carries the title and the body the recipient reads, and the plan hands them to the step as message references (#90)
+- feat(authoring): a passage the model calls irreversible asks before firing and is drawn as destructive, and one that another transition undoes is refused (#91)
+- feat(authoring): an entity declares the edit window after which its records freeze, and the plan warns about every passage that would still move them (#92)
+- feat(authoring): an effect updates every record of a relationship through a paged follow-up workflow, with no ceiling, instead of being refused (#93)
+- feat(authoring): a delete reaches the children a record owns through a paged follow-up workflow, on a passage or on the delete of the parent, instead of being refused (#94)
+- feat(authoring): a transition invites the guest of its record to the portal or revokes their access, and the plan hands the portal declaration back as the organization's decision (#95)
+- feat(authoring): a passage asks the person for what it needs before it fires, and the plan opens the form of the action with the answers as workflow parameters (#96)
+- feat(authoring): a state waits for someone's approval with one branch per outcome, and a passage happens when the record stays in its state too long (#97)
+- feat(authoring): two inverse passages on one action key become a switch with activeWhen, and any other shared action key is refused instead of losing a button (#98)
+- fix(authoring): a domain model that changes or deletes records of another entity is refused instead of planning a step that never says which records (#89)
+- fix(authoring): the coverage report explains the lookup and audit gaps by where they belong, instead of reasons that are no longer true (#100)
+
+#### [9.306.0] — 2026-11-30
+
+- feat(extensions): extensions install through the server — one door for the Extensions screen and, next, for CI (#59)
+- feat(agent): CI installs extension packages through the MCP — install_extension takes up to 10 built packages, in dependency order, with a plan mode and a per-package report (#59)
+- feat(extensions): a new organization's default extensions install on the server — the office is ready before anyone opens it, and a freshly installed language pack translates the next extension's seeds (#59)
+- feat(sdk): CI sends built packages in the right order — microteia-plugin order splits dist/ into install_extension calls with the server's own ordering, and the authoring guide carries a ready install script; a kernel dependency no longer shows as pending (#59)
+- feat(visibility): records inherit visibility from a root record — memberVisibility.inheritFrom stamps the root id once, the rules read the root at access time, so handing a client to someone else opens all its records at once with nothing rewritten (#66)
+- feat(visibility): inherited visibility follows chains — an entry takes its company from its batch, moving a batch re-stamps its entries, and a record can no longer point at a cost centre of another company (#71)
+- feat(visibility): unique keys and numbering per visibility root — scope 'root' makes a CPF unique within each client company and counts registration numbers per company (#72)
+- feat(visibility): offices declare inherited visibility in the Form Design — a screen takes who sees each record from its parent or a reference, numbering can count per root, the list notice names the root, and the authoring guide documents it all (#73)
+- feat(visibility): working container — an office marks one root screen container: true, each person picks one of its records at the top of the app and inheriting screens show only its data, new records are born in it, and the AI agent takes a container per call or is limited to some on its access (#74)
+- feat(records): a screen declares rollups — exact sums and counts per group that the kernel keeps over any number of records, recounted by the database on every write from any path and filled in over the records that already existed (#62)
+- feat(reports): a report reads a rollup as its source — every group exact, with no scan of the records, gated by reading the collection and, where the screen restricts who reads each record, by seeing all of them (#62)
+- feat(records): the Form Design edits a screen's rollups, the list tells when their totals are still being counted or leave records out, and describe_screen announces them to the agent (#62)
+- fix(agent): record tools return only the record's data — search_records, get_record, create_record and update_record no longer hand the agent the platform's search terms, key reservations and visibility root (#76)
+- fix(records): a record written outside the kernel without createdAt now shows up in the owner's list — the server stamps the document's creation time right after the write, as bookkeeping that neither audits nor publishes .saved (#77)
+- fix(authoring): the guide tells apart a reference to a missing extension, which refuses the install, from a dependency only declared, which installs inactive and comes up on its own — the import order matters only for references (#60)
+- fix(records): a field's validate rule now judges the record as it will be stored — a declared field the write leaves out is null on a create and the stored value on an update, so "required when X" refuses over create_record, the upsert step, a script's upsert() and a partial update as it does in the form (#63)
+- fix(agent): describe_screen announces a field's default only when a create that leaves the field out stores it — an empty default and a nested field's default are no longer reported, since the write path never seeds them (#81)
+- fix(records): a field's optionsFilter keeps working when it compares with the parent link and the form is opened from the parent's tab — the link stays in the form, undrawn, as a filter source; and a condition whose source is missing no longer drops the whole filter, only itself (#65)
+- fix(automation): the parameter form an action button opens shows each parameter by its label only — the technical key and the Form/JSON switch stay in the automation editor's test run (#64)
+- fix(records): rollups keep their sums in a per-record ledger, because the database sum over equalities needs one composite index per rollup — each write moves the record's contribution between groups in one transaction that starts from the record as it is now (#62)
+- fix(reports): a report asks the database for an exact total only when Firestore can answer it without an index — counts under any equality, sums and averages only with no filter — and a refused aggregation is logged instead of swallowed (#84)
+- fix(i18n): an extension's message reference in a setting's list placeholder or checkbox label, and in a mail.received workflow name offered to a mailbox, is shown translated instead of raw (#85)
+- fix(records): the record detail tab bar scrolls instead of clipping the tabs that do not fit — the active tab is brought into view and the mouse wheel scrolls it sideways — so every tab extensions add to a screen stays reachable at any window width (#82)
+- fix(records): a key collision written through the backend — portal, automations, agent, import — is refused with the key's declared message, as in the office form, and names the key that actually collided when a screen declares more than one (#67)
+- fix(portal): the notice members get when a guest creates a record or attaches a document names the screen in each reader's language — sent as a reference, not translated beforehand in an office language that may never have been saved — and a notification template's parameters that are message references are translated too (#68)
+- fix(documents): an attached document shows its type by the list's label, in the reader's language, in the office and in the portal — the portal gets only the names of types an extension declares by message reference, never the text an organization typed into its list (#69)
+- fix(records): the notice about records that repeat a unique value names the screen and the key's fields in each reader's language — a notification can carry parameters computed per recipient, for the ones that join several message references into one text (#87)
+
+#### [9.305.2] — 2026-11-28
+
+- fix(schema): the backend sees a screen change within seconds — a child saved right after its parent gains an aggregate recomputes it, and the agent accepts a just-created collection (#58)
+- fix(agent): an agent grant gains the create permission of a just-created screen within seconds — the permission catalog checks the same revision stamp as the screen cache (#58)
+- fix(expressions): a date field compared with today() compares as days — "overdue" and "due from today" reports return their rows instead of nothing (#53)
+- fix(reports): a member referenced in a report, document or automation is named — `assignee.name` falls back to display name and e-mail, one group per person instead of one empty group (#54)
+- fix(portal): the portal's form controls speak the guest's language — "Select…", the search box and the other kernel component texts come translated (#57)
+- fix(portal): the portal's create button and form heading use the screen's titleNew, as the office does — "Nova resposta", not "Novo: Resposta" (#56)
+- fix(portal): a record titled by a select field shows the option label in the portal, not the stored key — "In review", not in_review (#55)
+
+#### [9.305.1] — 2026-11-28
+
+- fix(expressions): money computes as decimals — 0.1 + 0.2 == 0.3, aggregate sums match their lines to the cent, and round(1.005, 2) is 1.01 (#48)
+
+#### [9.305.0] — 2026-11-28
+
+- feat(documents): a fixed-layout text template reads its child lists in full, in pages, up to 10,000 records, and refuses the file instead of cutting it (#47)
+
+#### [9.304.1] — 2026-11-28
+
+- fix(documents): the template designer keeps the encoding and line ending of a text template, instead of showing UTF-8/LF and erasing them on save (#47)
+
+#### [9.304.0] — 2026-11-28
+
+- feat(screens): a screen declares the title of a new record as a whole phrase, so languages with grammatical gender read right (#45)
+- feat(documents): a document template can produce a fixed-layout text file (TXT or XML), in the encoding and line ending the receiving program requires (#47)
+- feat(agent): an AI agent access can follow every collection of the organization, including ones created after it was issued (#50)
+- fix(forms): field labels name their controls, so screen readers and getByLabel find every field (#44)
+- fix(records): a record created by the agent's create_record or by the bulk import starts with the declared defaultValue, as in the form (#51)
+- fix(fields): the alphanumeric CNPJ (IN RFB 2.229/2024) is accepted by isCNPJ, the cnpj/cpfCnpj presets and record keys (#52)
+- fix(sdk): generate_artifact_plan plans a field whose relationship is stored as a lookup as a select over the list, never as a reference (#49)
+- fix(documents): padLeft/padRight also work in workflow expressions, and the backend copies of the text-template schema are in sync (#47)
+
+#### [9.303.3] — 2026-11-27
+
+- perf(deploy): deploy Cloud Functions in batches over a single build, instead of one firebase deploy per function (#42)
+
+#### [9.303.2] — 2026-11-27
+
+- fix(access): a plan that denies editing a collection also denies attaching, annotating and tagging there (#41)
+
+#### [9.303.1] — 2026-11-26
+
+- fix(marketplace): an extension update replaces its actions, workflows, scripts and reports, and never silently replaces a field someone else added (#38)
+- fix(automation): the parameter form does not submit with a required parameter empty or a rule broken (#39)
+- fix(marketplace): restoring an older extension version brings its artifacts back, and another extension's copy is replaced only by a newer revision (#40)
+
+#### [9.303.0] — 2026-11-26
+
+- feat(access): attach documents and add notes to a record without permission to edit it (#35, #36)
+- feat(access): apply tags to a record without permission to edit it (#37)
+
+#### [9.302.0] — 2026-11-26
+
+- feat(mail): several installations share one inbound mail domain — MAIL_INBOUND_SUFFIX routes forwarded e-mail straight to its installation, and the installation's .env explains each setting (#34)
+
+#### [9.301.0] — 2026-11-25
+
+- feat(access): profiles choose on which screens a person imports records from a file (#29)
+- feat(reports): report design follows the document template designer — full-height tabs, a Preview tab, header identity and problems counted on their tab (#32)
+- feat(access): a callable workflow or an organization report can generate its own permission — run this flow, open this report (#33)
+- fix(access): default extensions install before the plan ceiling applies to the new organization's owner (#28)
+- fix(audit): lines written by no person show "System" in the reader's language, and reference author names resolve everywhere (#30)
+- fix(automation): debugging a script requires managing automations (GHSA-r7pr-g57x-rgcp)
+- fix(ui): selectors show the title they are given, and an empty one reads in the reader's language (#31)
+
+#### [9.300.0] — 2026-11-23
+
+- feat(release): versions are decided at release time from Conventional Commits (#25)
+- feat(access): grant or revoke every filtered permission to a profile at once (#27)
+- fix(access): organization and user tables scroll instead of clipping the member-limit column (#26)
+
+#### [9.299.0] — 2026-11-22
+
+- feat(access/plans): plans are installation data — `plans/{planId}` (`name`, `memberLimit`, `deniedPermissions`, `archived`), created, archived and deleted by `SYSTEM` in Access Management › Plans. `Tenant.plan` becomes the id of a plan (or `null`); the closed union and `TENANT_PLANS` / `TENANT_PLAN_LABELS` / `TENANT_PLAN_MEMBER_LIMITS` leave the kernel. Members `get` their plan; only `SYSTEM` lists or writes. A plan in use cannot be deleted, only archived (#24).
+- feat(access/plans): the plan is a permission CEILING above every role, the tenant owner's `*` included. Materialization writes what the plan denies — plus everything whose closure requires it (`planDeniedClosure`) — as `!<id>` entries inside `members/{uid}.permissions`, and stamps `permissionsPlan` (`planStamp`) in the same write. `grants`/`grantsAny`/`grantsAll`, `matchesPermission`, `readerSeesAll`, `effectiveAgentPermissions`, `requirePermission`/`grantedPermissions`, notification recipients, `firestore.rules` `can()` and `storage.rules` `memberDataCan` all honour the entry before the wildcard, at zero extra document reads. `SYSTEM` is never restricted. Default is "everything allowed": a permission added later is open until a plan denies it.
+- feat(access/plans): `materializePermissionsOnTenantPlanChange` (tenant `plan` changed) and `materializePermissionsOnPlanChange` (a plan's denied set changed; tenants recomposed one by one) join `deploy:access`. `syncTenantPermissions` also heals a stale `permissionsPlan`, compared by `AuthorizationStore` against the live plan (`PlanStore`).
+- feat(registration): `system/registration.defaultPlanId` picks the plan of every new tenant (self-service and `createOrganization`), which is born with that plan's `memberLimit`; none, missing or archived → no plan and limit 1. Changing a plan's default limit does not touch existing tenants; changing a tenant's plan in Offices still suggests the plan's limit.
+- feat(access/plans): one-off migration, run when `SYSTEM` opens Access Management, creates a document only for the legacy plan ids some tenant uses (same id, name and limit, no restriction) and sets `solo` as the default plan when it created it. Roles tab marks permissions the plan excludes; `PermissionPicker` gains `restrictTo`. `locale-pt-br` 1.247.0.
+
+#### [9.298.0] — 2026-11-22
+
+- feat(records/import): bulk import is now a screen declaration, `allowImport` (default false), on `ScreenDefinition` and `ScreenModuleTemplate`. The Import button was offered on every screen to whoever held `record-import.run`, and the only way to hide it on one screen was to take the permission away from all of them. The button on the screen's list and on the parent tab (`vm.recordImport`, which follows the CHILD screen) now also requires the declaration; the `importRecords` callable refuses `start` and `rows` with `import.error.not-allowed` when no screen of the collection declares it (`SchemaScreen.allowImport`, OR-merged across screens of the same collection, like `hasDocuments`). Form Design gets the checkbox under Actions → List actions on every screen. A package update that does not declare it keeps the office's choice. Existing screens read as false: offices that import must turn it on. `KERNEL_VERSION` 2.144.0, `locale-pt-br` 1.246.0 (#23).
+
+#### [9.297.2] — 2026-11-22
+
+- fix(documents): the template authoring tab moves the editor and the Preview/Reference panel into a fourth tab, Content, side by side at full height. Below the settings tabs they were left a strip of about 250px on smaller viewports. The "collapse settings" toggle and its keys are gone; the Content tab carries the content issue count; an existing template opens on Content, a new one on General. `locale-pt-br` 1.245.0 (#22).
+
+#### [9.297.1] — 2026-11-22
+
+- fix(monaco): JSON code editors had no language service — `MonacoEnvironment.getWorker` takes precedence over each language's `createWorker` and sent the `json` label to the generic `editor.worker`, so validation, completion, folding, symbols and "Format" never worked and the console logged `Missing requestHandler or method: …`. Routing now lives in `monacoWorkerRoute.ts` (`json` → `json.worker`), with a test that fails when a `CodeEditor` language has no worker of its own (#21).
+
+#### [9.297.0] — 2026-11-21
+
+- feat(form-design/portal): visual designer for `portal.template.card` and `portal.template.detail` — `PORTAL_CARD_DESIGNER_VOCABULARY` (no `edit`/`actions`) and `PORTAL_DETAIL_DESIGNER_VOCABULARY`, offering only the fields the design can reach (exposed, minus withheld file fields); `portalTemplateIssues` mapped per surface to nodes and properties, declaration issues stay listed at the bottom of the tab. Tested against the portal DSL like the card vocabulary (#20).
+- refactor(ui): the Visual/JSON pair (mode, undo/redo, reset, invalid-JSON lock) moved from the card panel into `TemplateSourceEditor`, bound to a source string and used by the Card tab and both portal editors; shared vocabulary pieces in `templateDesignerParts.ts` (#20).
+- feat(ui/template-designer): read-only mode (no palette, drag or tools; disabled properties; nothing emitted) used for a portal declared by an extension — the JSON editor there used to accept edits that were never saved; vocabulary-provided `rootLabel` and per-property `hint`; `fieldKeys` property kind (`fields.exclude`) (#20).
+- i18n: `template-designer.mode*`, `undo`, `redo`, `visual-locked*`, `open-json`, `inspector.read-only`, `fields.placeholder`, `property.title`; `card-template.designer.root`, `card-template.designer.hidden-when.hint`; `portal-template.designer.*`. Removed the `card-template.panel.mode*`/`undo`/`redo`/`visual-locked`/`open-json` keys of 9.296.0 and `template-designer.root`/`expression.hint`; generic designer texts reworded without "card". `com.microteia.locale-pt-br` 1.244.0.
+
+#### [9.296.0] — 2026-11-21
+
+- feat(form-design/card): visual designer for `cardTemplate` — palette (record elements, one entry per screen field, content, layout), canvas mirroring the tree, properties panel, native HTML5 drag and drop with button equivalents (move, duplicate, wrap in row/column, ungroup, remove), Delete/Esc on the canvas and Ctrl/Cmd+Z / Shift+Z. Visual is the default mode; JSON stays as the advanced mode and both edit the same saved text. Invalid JSON locks the visual mode instead of dropping content; unknown nodes stay on the canvas as "unknown element" (#19).
+- feat(ui): generic `TemplateDesigner` driven by a `TemplateVocabulary` (node specs, containers, property descriptors, root properties, depth/node limits, issue path prefix). The card is the first vocabulary (`CARD_DESIGNER_VOCABULARY`, tested against `CARD_NODE_TYPES` and every option list of the DSL); the portal card/detail templates can plug in their own vocabulary. Pure tree operations in `templateTree.ts`; undo/redo over the template text in `useTemplateHistory` (#19).
+- feat(form-design/card): issues from `cardTemplateIssues` are mapped from their `where` path to the node and the property that caused them; the preview record can be chosen. No change to the `cardTemplate` shape — `KERNEL_VERSION` unchanged (#19).
+- refactor(form-design): the Card tab is a single column (the designer takes the full width) and the screen editor modal is maximizable; the designer arranges itself with container queries (three columns, two with Elements/Properties tabs, or stacked) (#19).
+- i18n: `card-template.panel.*` (title, mode, undo/redo, visual-locked, open-json, preview.record), `card-template.designer.*`, `template-designer.*`. `com.microteia.locale-pt-br` 1.243.0.
+
+#### [9.295.2] — 2026-11-21
+
+- fix(agent/oauth): the consent screen shows the signed-in account with a "Use another account" action (sign-out; `ProtectedRoute` brings the person back to the same request) and an organization selector (`SearchSelect` over `availableTenants`, switched through `selectTenant`, so the permission picker lists what the person holds in the chosen organization). The consent opens on the `web.app` issuer origin, whose session may hold another last organization — or another account — than the origin the person works on; the access used to land in the organization the account owns (#18).
+- fix(agent/oauth): ticked permissions are bound to the organization they were ticked in. A switch made in another tab (cross-tab `storage` sync) used to keep them, and *Authorize* sent one organization's id with the other's choice; they are now dropped, with a notice (#18).
+- i18n: `agent.oauth.account`, `agent.oauth.account.switch`, `agent.oauth.tenant.changed`; `agent.oauth.tenant.hint` reworded. `com.microteia.locale-pt-br` 1.242.0.
+
+#### [9.295.1] — 2026-11-21
+
+- fix(documents): the template preview demands the template's collection (`useRecordDemand`, 50 records) and searches it server-side through `useReferenceSearch`, instead of offering only the records another tab had already loaded. The "this screen has no records yet" notice now waits until the collection has actually loaded empty (#17).
+
+#### [9.295.0] — 2026-11-21
+
+- feat(documents): document templates follow the Reports layout (#16). `document-templates` becomes a list with per-row actions by state — extension: customize, clone, turn off; customized: edit, clone, restore original; turned off: turn on, clone; organization: edit, clone, delete — and every template opens in its own workspace tab. New pages of `core.documents`: `document-template-design` (a new template, `restore: false`), `document-template-design:<key>` (an existing one) and `document-template-clone:<key>` (an unsaved copy, `restore: false`; a prefix of its own, so whatever follows `document-template-design:` is always a template key). All three are in `KERNEL_PAGES` and pinned in `kernelPages.test.ts` / `corePlugins.test.ts`.
+- feat(documents): the template tab has settings tabs General / Output / Data with a count of the lists or parameters declared and of the validation issues each one holds (red when one blocks saving, amber for grammar warnings); content issues stay under the editor. Below, full width, the editor sits beside a panel switching between an inline preview — on demand, with a notice when the text changed since — and the grammar reference. The preview modal is gone; the merge still goes through the same callable.
+- refactor(documents): the catalog of templates and the state gestures (customize, keep copy, turn off/on, delete/restore) move to `useDocumentTemplateCatalog`, shared by the list and the tab. Nothing stored changes; the contract does not change.
+- chore(locale-pt-br): `1.241.0`, with the new strings; eight keys no screen reads any more are removed from `core.documents`.
+
+#### [9.294.0] — 2026-11-21
+
+- fix(reports): a reader prompt whose `path` ends in `id` is asked with the record chooser of the collection the path ends on — `path: 'id'` on a report over `customers` asks with the chooser of customers, `order.id` with the chooser of orders (#13). `id` is not a declared field, so the field walk returned nothing and the prompt fell back to a text box that only took a raw document id. Only the way of asking changed: the server already filtered `id` (`isDocumentIdPath`, including `eq` with a list) and `validateReportSpec` already accepted the path. A declared field keyed `id` still wins; a collection with no screen gets no chooser. The contract does not change.
+
+#### [9.293.0] — 2026-11-21
+
+- feat(ui.page): `restore?: boolean` (#15). `false` keeps a page's tabs out of a reopened session — a *new record* form, a clone, an editor opened from another screen would otherwise come back empty. `isRestorableTab` matches the saved tab to its page by the same `key`/`keyPrefix` that draws it; the kernel never lists prefixes. First-party transient pages (pinned in `kernelPages.test.ts`): `new-dyn:`, `new-workflow`, `new-workflow:clone:`, `new-script`, `new-action`, `edit-workflow-step:`, and `report-design` without a suffix. `KERNEL_VERSION` goes to `2.143.0` (additive).
+- feat(settings): `workspace.restoreTabs` (boolean, default `true`, scopes `tenant` and `user`), declared by `core.workspace`. Off: the entry opens the home pages, nothing is saved, and the organization's saved session is removed from the device; a change while the organization is open applies at once.
+- fix(settings): `useSettings().allScopesLoaded`, new. `isLoading` drops with the first scope to arrive, so a one-shot decision taken on it could follow the organization default while the person's own value was still on its way — reopening the tabs of someone who had turned it off. Kept apart from `isLoading`, which theme and locale wait on and which a failed read would otherwise hold forever.
+- chore(locale-pt-br): `1.240.0`, with the new settings strings.
+
+#### [9.292.0] — 2026-11-20
+
+- feat(workspace): entering an organization (sign-in or switch) reopens the tabs left open there last time — per panel, with splits and focus (#15). The session is kept on the device (`localStorage`, `microteia:workspace:<uid>:<tenantId>`), as tab KEYS only: titles carry organization data and are rebuilt by each page. With nothing to restore, the `home` pages open (#14). Decided once per entry by `WorkspaceShell`, applied by `WorkspaceStore.hydrate`; saving starts only after that decision, so the empty entry state never overwrites the session about to be read.
+- feat(workspace): a saved tab comes back only if some `ui.page` still resolves it and the person may see it (`isRestorableTab`, metadata only — no extension code is evaluated). At most 15 tabs (`MAX_RESTORED_TABS`), each panel's active tab first; a panel left empty collapses; an incoherent or other-version session is discarded whole. A link opened before the decision is merged in and keeps the focus.
+- fix(workspace): switching organizations did not reset the workspace — the previous organization's tabs stayed open, pointing at screens and records that do not exist in the new one. The workspace state now has an owner (`scope` = `<uid>:<tenantId>`); every action carries its dispatcher's scope, and an action from another scope starts from an empty workspace (`workspaceSessionReducer`). No reset effect: a provider effect runs after its children's and would wipe the link `WorkspaceShell` had just opened.
+
+#### [9.291.0] — 2026-11-20
+
+- feat(ui.page): every page declaring `home: true` opens on entering the workspace, in load order, with the first one focused (#14). It used to be `.find()`: a second extension bringing its own start page was ignored with no warning. `homePageKey` became `homePageKeys`; the workspace gained `openTabs(keys)`, which focuses the FIRST key (successive `openTab` calls would focus the last). With a single home page nothing changes. `KERNEL_VERSION` goes to `2.142.0` (the same field now means something else).
+- fix(workspace): the start-page decision waits for what can change it — the current organization's installed list (`useInstalledExtensions().isLoaded`, new: `isLoading` starts `false` and keeps the previous organization's list on a switch), code trust (the hash is async, and a page with code only exists after it), authorization, and this organization's member document (or unrestricted access). Before, it was taken on the first render a key appeared, and a home page with `requiredPermissions` could be skipped for good while permissions loaded.
+- refactor(workspace): the workspace reducer moved to `stores/workspaceReducer.ts`, so it can be tested; a `.tsx` exports components only.
+
+#### [9.290.0] — 2026-11-20
+
+- feat(fields): `surface` in the UI scope of field expressions (`hiddenWhen`, `disabledWhen`, `onChange`) — `form` in the record form, `card` on the list card (contract 2.141.0, unpublished until now). The card evaluates `hiddenWhen` only for fields that declare `visibleIn`, so installed packages whose conditions were written for the form keep their cards as they were; there it hides the field from the extra-fields block and the `listIcon` meta row (`isFieldHiddenOnCard`, `isCardFieldHidden`). As a reserved name, `surface` now wins over a field with that key in the UI scope (#12, phase 3).
+- feat(agent): `describe_screen` marks `notInForm` on fields the form never shows (`hiddenInForm` or `visibleIn` without `form`): not typed by a person, still writable.
+- feat(sdk/domain): the domain model reads `visibleIn` (unknown surfaces dropped), carries it to the screen and puts a `card` field in the planned list columns; the JSON Schema documents it.
+
+#### [9.289.0] — 2026-11-20
+
+- feat(fields/portal): `visibleIn` accepts `portal` (still contract 2.141.0). It never exposes anything: among the fields `portal.fields` exposes, one whose `visibleIn` lacks `portal` reaches the portal context with `hidden: true`, and the default drawing (field grid, card summary) skips it, while a `field` node of a `portal.template` that names it still draws it. `create.fields`/`edit.fields` are unchanged (#12, phase 2).
+- feat(form-design): a "Where it appears" group (form, card and, on screens with a portal, portal). It saves through the shorthands and writes `visibleIn` only when they cannot say it (portal unchecked) or the field already had it (`fieldVisibilityDeclaration`), so packages exported by the office do not demand kernel 2.141.0 for a box nobody touched. The title field and required fields stay in the form.
+
+#### [9.288.0] — 2026-11-20
+
+- feat(fields): `visibleIn` on a field (kernel contract 2.141.0) — a list of the surfaces it is drawn on, `form` and `card` for now. Absent, `hiddenInForm` and `showInList`/`listIcon` decide as before; present, it wins over them, and `[]` keeps the value without drawing it. One resolution in `schema/fieldVisibility.ts` (`fieldShownIn`, `fieldListedOnCard`), used by `fieldDefinitionToNativeSpec` (same `ui.form`/`ui.list` signals as before), the record form and the card's extra-fields block (#12, phase 1).
+- feat(extensions/check): `packageFieldVisibilityIssues` refuses a `visibleIn` that is not a list, a surface that does not exist, a shorthand declared beside it that contradicts it, and a package that declares it without `kernel: "^2.141.0"`.
+
+#### [9.287.4] — 2026-11-20
+
+- fix(extensions/update): an update of the owning extension (`ownerPluginId`) rewrites its scripts, workflows, actions and reports unless the incoming `sourceRev` is LOWER (re-importing an older package still does not regress). With both revisions present, the rule used to demand a strictly greater one from the owner too, so an author who kept `sourceRev` constant shipped report changes that reached only fresh installs; updated organizations kept the old report silently while the Extensions screen showed the new version (#11). Between different extensions sharing a `sourceId` the rule is unchanged. AUTHORING and the `sourceRev` type docs say so.
+
+#### [9.287.3] — 2026-11-20
+
+- fix(records): the record form honours `hiddenInForm` — `isFieldHidden` checks it beside `logic.hiddenWhen`. Screens that declare their own fields (every extension) read `definition.fields` and never went through `deriveFormFields`, so the property passed `check` and the package and the field was drawn anyway. The field stays in the form's fields, so its stored value is kept on save (#10).
+
+#### [9.287.2] — 2026-11-20
+
+- fix(ui/pickers): `SearchSelect` and `MultiSearchSelect` with server search (`onQueryChange`) show `search.type-to-search` ("Type to search…") when the list is empty and nothing was typed; the "nothing found" text is kept for an actual search with no match, and for pickers that do not search the server. The `control: 'record'` filter of a dashboard opened saying "No option found" before any search (#9).
+
+#### [9.287.1] — 2026-11-20
+
+- fix(search): a screen whose `titleFieldKey` is a `reference` is now titled by the record it points to, one hop (the portal's limit), in the search terms of whoever points at it. `recordSearchTitle` takes the already-read `referenceTitle`; the round reads the second hop in one read per collection. A `searchable` reference to such a screen used to contribute nothing, so the record pointing at it was never found by the name (#8).
+- fix(search): propagation compares `recordSearchTitleSource` (the pointed ids, for a reference title), so changing the pointed record re-derives the referrers; a propagation scan over records whose title is the scanned field also propagates each of them — they are renamed without being written. The signature of a collection pointing at a reference-titled screen includes the second-hop collection (only then), so existing records are re-derived once; `useRecordSearchReconcile` computes the same signature.
+- fix(records): `useEnsureReferencedRecords` also fetches the second-hop record (`titleReferenceNeeds`), so a reference field pointing at a reference-titled record no longer reads "Untitled"; Cmd+K names records through `buildRecordTitleResolver` instead of the raw title value, which was the pointed id (#8).
+
+#### [9.287.0] — 2026-11-19
+
+- feat(data-processor): the person picks which PDF pages are sent (`1`, `1-3`, `2,4`, or all), validated by the same `parsePageSelection` as `read-document`; the pages go in page order, separated by a form feed, exactly like the step's `text`. Page 1 stays the default, and moving the preview still sends that page. Documents with the header on page 1 and the totals on the last one used to reach a `fillFrom: 'sourceText'` flow half-read, with no error (#7).
+- fix(data-processor): trimming the text no longer eats a leading form feed — a blank first page would shift `text.split('\f')` for whoever reads page 2.
+
+#### [9.286.1] — 2026-11-19
+
+- fix(functions): every function that runs workflow steps declares `memory: WORKFLOW_RUNNER_MEMORY` (1 GiB) — `onWorkflowEventCreated`, `runAction`, `runWorkflowClock`, `completeWorkflowTask`, `decidePortalTask`, `portalRecordActions` (#6). At the 256 MiB default, loading the functions code already took more than half, `pdfjs-dist` adds ~50 MiB on first use, and a `read-document` on a 270 KB PDF got the instance killed for memory. `workflowRunners.test.ts` pins the memory and the timeout ceiling of each one. `agentMcp` and `assistantChat` stay at 512 MiB.
+- fix(read-document): `PdfjsTextExtractor` opens one PDF at a time per instance and releases the turn on `close()` (now mandatory, in a `finally`). An instance serves up to 80 concurrent requests; without the queue, memory grew with how many attachments arrived together. Text extraction is CPU-bound on a single vCPU, so the queue changes the order, not the total. The wait is bounded (`PDF_SLOT_MAX_WAIT_MS`, 60 s) so a read that never ends cannot hold the queue for the life of the instance.
+- fix(workflow): a new run is written as `RUNNING` (summary only) once it passes the gate and before its first step — `RunWorkflowParams.onAdmitted` → `IWorkflowExecutionRepository.markRunning`, in `RunWorkflowsForEventUseCase` and `RunCalledWorkflowUseCase`; the final `create` overwrites it. Runs refused by the condition are not written twice, and a failing `markRunning` does not stop the run. Until now the history was written only at the end, so an instance killed mid-run left no trace at all.
+- fix(workflow): `runWorkflowClock` closes as `FAILED` with `@core.automation/run.interrupted` every run still `RUNNING` after `ABANDONED_RUN_AFTER_MS` (twice `WORKFLOW_EVENT_TIMEOUT_CEILING_SECONDS`), across tenants (`closeAbandoned`). Each one in its own batch with `lastUpdateTime` as precondition, so a run that finished between the query and the write keeps its real outcome. Once closed, "Run again" accepts it — it refused a run that still said `RUNNING`.
+- chore(indexes): composite collection-group index `workflow_executions` `status` ASC + `startedAt` ASC, for the sweep. Run `microteia deploy` (indexes) before the functions.
+- feat(locale-pt-br): `run.interrupted` translated; package bumped to 1.234.0.
+
+#### [9.286.0] — 2026-11-19
+
+- feat(reports/design): the layout tab edits `presentation.drillDown.columns` and the first `orderBy` criterion. Before, the only way to set them was the `.json`; the designer already carried them through a save, but nobody could see or change them there. `enabled: false` and further tie-break criteria still pass through unchanged, and removing a dimension prunes it from both lists.
+- feat(reports/ai): `reportDraftGrammar` teaches `presentation.drilldown.columns` (it was `null`), so `draft_report` and the in-app assistant can answer "show the month and the amount of each invoice". Dimension keys only, and only when the request says what to see behind a figure; switching the drill-down on or off stays out of the draft.
+
+#### [9.285.0] — 2026-11-19
+
+- feat(reports): the drill-down detail draws its columns from `reportDrillColumns` (#5): the declared `drillDown.columns`, or by default the other dimensions plus the field each shown `sum`/`avg`/`min`/`max` measure reads, labelled by the FIELD. A filtered measure and a count stay out. Until now the columns were every dimension, so a one-level summary showed a single column repeating the clicked group on every line.
+- feat(reports): the dimension of the clicked path leaves the detail — it is constant there — except under "Others" and for a dimension with `buckets`, whose cell shows each record's raw value. If nothing is left, every dimension comes back rather than a table with no columns.
+- fix(reports): a computed dimension (`expression`) no longer shows blank in a tabular list, in the drill-down and in the CSV/XLSX of a `run-report` step. `recordOut` stripped `REPORT_DIMENSION_SLOT` and every reader looked up `dimension.path`, which a computed dimension does not have; the record now keeps the slot and `reportDimensionValue` is the single reader for the aggregator, the screen and the server file text.
+- docs(sdk/workspace): AUTHORING §11 documents `drillDown.columns` and `drillDown.orderBy`.
+
+#### [9.284.0] — 2026-11-19
+
+- feat(reports): `presentation.drillDown.columns` and `presentation.drillDown.orderBy` (`ReportDrillDown`, `ReportDrillOrder`) — the columns and the order of the records behind a figure, by DIMENSION key (#5). Only dimension keys are accepted, so neither the scan (`reportPaths`) nor the permissions charged to the reader change; a test pins that. The report screen draws the declared columns in the next release.
+- feat(reports): a dimension listed in `drillDown.columns` counts as shown, so `@core.reports/shape.fields-unused` no longer warns every reader about a field kept for the drill-down (only while the drill-down is enabled). Until now, giving the detail a column meant a permanent warning on screen.
+- feat(reports): `drillDown.orderBy` is applied by `drillReportRows` BEFORE the `REPORT_MAX_RECORDS` cut, on the raw dimension value (not the date bucket), with the `deterministicRecordOrder` tie-break. Sorting on screen what was already cut would show "the latest" picked among any 500.
+- feat(reports): a key that is not a dimension is a named warning and is ignored — `@core.reports/drill.column.unknown`, `@core.reports/drill.order.invalid` — never a refusal, as with `presentation.highlight`.
+- feat(reports): capability `presentation.drilldown.columns`; KERNEL_VERSION 2.140.0. An older kernel warns by name and keeps showing every dimension.
+- feat(locale-pt-br): the two warnings and the new wording of `shape.fields-unused` translated; package bumped to 1.232.0.
+
+#### [9.283.4] — 2026-11-19
+
+- docs(sdk/workspace): the generated `extensions/AGENTS.md` says the product identity is the `brand:` block of `microteia.yaml`, not an extension. Asked to "change the sign-in logo", an assistant working in `extensions/` had no way to know the block existed, and the nearest mechanism it could see was replacing the sign-in screen. It also says what a missing block means: a Console older than the block, fixed by updating it and unpacking again.
+
+#### [9.283.3] — 2026-11-19
+
+- chore(schema): `functions/src/plugins/messages/coreUi.ts` regenerated by `sync-schemas` — it lacked `platform.powered-by`, added to the source catalog in 9.283.0. `npm run verify` (`verify-schemas`) refused the kernel package over the stale copy.
+
+#### [9.283.2] — 2026-11-19
+
+- feat(push): `notification-sw.js` imports `/brand.js` and uses the stamped `appIcon` (the first PNG of `brand.icon`/`brand.logo`) as the notification icon; with a brand of its own it sends no `badge`, since Android draws the badge from the image alpha and a colored logo became a white square. The import is wrapped in `try`: a stamp from Console < 2.47.0 assigns to `window`, which does not exist in a worker, and a worker that throws while evaluating never installs. Importing the stamp also makes the browser reinstall the worker when the brand changes.
+- fix(pack): the installation-brand guard only looks at code lines. The empty `brand.js` the package ships shows the assignment in a comment, and the guard read it as stamped — `microteia pack` refused every build since 9.283.0.
+
+#### [9.283.1] — 2026-11-19
+
+- fix(brand): link previews carry the image at a full address. Open Graph requires an absolute `og:image`, and WhatsApp, LinkedIn and X dropped the relative `/logo.png` the package always shipped — previews showed text only. The deploy stamp completes `og:image` and `twitter:image` with `brand.url` or `https://<project>.web.app`, with or without a brand of its own.
+- fix(brand): `index.html` declares `<link rel="apple-touch-icon">`, and the stamp points it to the first PNG of `brand.icon`/`brand.logo`. iOS fetched `/apple-touch-icon.png` on its own, so a home-screen shortcut kept the Microteia icon.
+- fix(index): `twitter:card` is `summary`, not `summary_large_image`: the preview image is always a square logo, and the large card cropped it.
+- chore(public): `site.webmanifest` and `web-app-manifest-512x512.png` removed — no page linked the manifest, and it still read "MyWebSite". The 192 px icon stays: the notification service worker uses it.
+- build: the repository's `brand/brand.yaml` defaults the preview address to the `web.app` of the mode's `VITE_PROJECT_ID`.
+
+#### [9.283.0] — 2026-11-18
+
+- feat(brand): installation identity. `window.__MICROTEIA_BRAND__` (stamped in `brand.js`, loaded synchronously in `<head>` like `firebase-config.js`; the package ships it empty) carries `name`, `tagline`, `description`, `logo` and `accent`. Read defensively by `parseStampedBrand` — the logo only as a same-origin path, the accent only as `#rrggbb`, no `name` means no brand. The sign-in screen and the sidebar header render it through `useBrand()`; texts go through `useLabel()`, so an `@namespace/key` reference translates. Until now every installation was called Microteia, which is the platform that runs it.
+- feat(theme): `applyAccent` — an installation accent replaces `primary`, `primaryHover`, `primaryLight` and `calendarToday` on every theme, in the `ThemeProvider`. Without one, the theme decides.
+- feat(ui): `layout/PlatformWatermark` — the platform's logo, name and tagline as a click-through watermark in the bottom-right corner of the workspace, and "Powered by" under the sign-in card. Shown only when the installation has a brand of its own.
+- build: `brand/brand.yaml` at the repository root (same `brand:` block, paths relative to that folder) brands our own environments through `vite.config.ts`, never in `dist` mode; `pack` refuses a `dist/` carrying a brand.
+- chore(locale-pt-br): 1.231.0 carries `platform.powered-by`.
+
+#### [9.282.1] — 2026-11-18
+
+- fix(reports/ui): `PeriodPicker` shows the unit's caption beside the count's. It was passed as the `SearchSelect` `label`, which that control does not draw, so the unit select stood unnamed next to a captioned "How many" (found in the end-to-end test of #4).
+
+#### [9.282.0] — 2026-11-18
+
+- feat(reports/ui): `ui/PeriodPicker` — one period control for the report prompt bar, the widget `filters` bar and the report designer's default. It ends with "Custom…": a count, a unit and "include the current period", producing `last-<n>-<unit>` or `previous-<n>-<unit>`, prefilled from the current answer when it is parameterised and bounded by `REPORT_PERIOD_MAX_COUNT`. The reader can ask for a window the author did not list; in the designer the entry is hidden when the prompt declares `periods`, since the default must be one of them. No contract change: the server already accepted any period since 2.139.0. Phase 3 of #4.
+- chore(locale-pt-br): 1.230.0 carries the picker's messages.
+
+#### [9.281.0] — 2026-11-18
+
+- feat(reports): parameterised relative periods for `control: 'period'` (#4). `last-<n>-<unit>` ends with the current period, inclusive; `previous-<n>-<unit>` is the n closed periods before it (`previous-1-months` ≡ `last-month`, while `last-1-months` is this month). Units `days` (rolling, from today), `weeks` (whole ISO weeks, Monday), `months`, `quarters`, `years` (whole calendar periods, the same rule as the `granularity` buckets). Canonical form only, `n` capped by `REPORT_PERIOD_MAX_COUNT` (about 20 years per unit). `last-7-days`, `last-30-days` and `last-90-days` are now resolved by the same rule, with identical ranges. Accepted in `presentation.prompts[].default`, in a widget `filters` bar `default`, as the reader's answer, by `run-report` and by the MCP.
+- feat(reports): `presentation.prompts[].periods` and widget `filters[].periods` limit and order what the period picker offers (absent: the named list). The default must be one of them (`prompt.period.default-invalid`); an entry outside the grammar is refused by `validateReportSpec` (`prompt.period.option-invalid`) and by the package check (`issue.widget.period-option`). The server still accepts any period: the list restricts the screen, not the question.
+- feat(reports): `compare: 'previous-period'` now compares every period except `year-to-date` with the window of the same length right before it, through a server-only `-offset-<k>` suffix (`last-12-months` → `last-12-months-offset-1`). The suffix is not declarable (`isDeclarableReportPeriod`), because the picker has no name for it.
+- feat(kernel): KERNEL_VERSION 2.139.0. A report using `periods` or a parameterised default derives the capability `presentation.prompt.period.relative`; a widget bar doing the same uses `filters.period.relative`, gated by `WIDGET_PERIOD_RELATIVE_SINCE_KERNEL` — an older kernel would show an empty picker and run the dashboard unfiltered.
+- feat(workflow): `WorkflowParameter.options[].labelParams` interpolates an option's label reference, so a generated option ("last {count} months") is translated without one key per value. The `run-report` step offers the prompt's `periods` with it.
+- feat(i18n): period names `period.last.<unit>` / `period.previous.<unit>` with plural forms, built by `reportPeriodLabel` and shared by the three pickers through `useReportPeriodOptions`; `reportPeriodMessages.test.ts` checks the composed keys in both catalogs, which `verify-messages` cannot see. locale-pt-br 1.229.0.
+- docs(authoring): §11 and the widget section describe the grammar, `periods`, the comparison and the kernel requirement, with units and caps derived from the code; the AI report draft learns the new capability.
+
+#### [9.280.1] — 2026-11-18
+
+- fix(reports): a `control: 'period'` answer that is not a known period now refuses the run with `@core.reports/prompt.period.unknown` (`{ key, value }`), checked against the effective answer (the reader's, or the default when the key is absent) right after the required-prompt check. It used to be dropped from the query, so the report ran over every row: a typo from `run-report`, the MCP or a dashboard bar read as an unfiltered total with nothing on screen saying the period had not applied. It is also what lets a kernel refuse, by name, a period token that only a newer kernel understands. Phase 1 of #4.
+- fix(marketplace/check): `packageWidgetPeriodIssues` refuses a Widget DSL `filters` bar whose `control: 'period'` filter has a `default` outside `REPORT_PERIODS` (`@core.marketplace/issue.widget.period-default`), at any depth. The report's own default was already validated by `validateReportSpec`; the bar's was not, and the mistake only surfaced in the office, as a refused dashboard.
+- chore(locale-pt-br): 1.228.0 carries the two new messages.
+
+#### [9.280.0] — 2026-11-18
+
+- docs(examples): `report-view-example` (`com.microteia.report-view-example`, kernel `^2.138.0`). One screen and one report whose tab is drawn by a code view through `reports[].view`: period buttons that answer the report's `control: 'period'` prompt with `useReportFrame().run(...)`, a headline read from the grand total, and the platform `ReportChart` / `ReportTable` fed with `frame.report.spec`. The average is a computed measure in the dataset, not a division in the view. Phase 3 of #3.
+- docs(authoring): AUTHORING §11 gains "The report's own tab, drawn by your view — `reports[].view`" (the frame contract, `null` as an answer, the fallbacks to the standard body, `REPORT_VIEW_SINCE_KERNEL`); the example note and the `report.definition` coverage note point to the new example.
+- fix(records/listing): `selectOptionLabels` resolves the option label through `useLabel`. An option declared by an extension is a `@ns/key` reference, and every consumer that takes `displayValue` as ready text — the report's group label (`useReportGroupLabels`: standard body, `ReportTable`, `ReportChart`, `ReportMatrix`) and the report CSV — showed the raw reference when a report grouped by that select. Text the office typed passes through unchanged.
+- fix(host-api/types): `ReportFrame.report` and `UseReportResult.report` declare `spec`. It was delivered at runtime, but the published type left it out, so composing `ReportTable`, `ReportMatrix` or `ReportChart` from a report needed a cast.
+
+#### [9.279.0] — 2026-11-18
+
+- feat(reports): `reports[].view` — a report of a package names one of its `views[].key`, and that view draws the BODY of the `rep:<key>` tab (prompt bar, chart, table) from every door that opens it: the report list, the command palette, a deep link, a `run-report` notification link and the Subscribe flow. Until now the only way to present a report in code was a separate `ui.page` with its own menu entry, so the report kept opening on the standard screen everywhere the platform links to it; `report.definition` accepted `impl: code` and nothing read it (#3). KERNEL_VERSION 2.138.0 (`REPORT_VIEW_SINCE_KERNEL`); an older kernel ignores the property and shows the standard body.
+- feat(reports): the declaration stays in the PACKAGE — `reportInputFromTemplate` drops it from the tenant's report document, and `reportCodeViewOf` reads it from the owner's installed package by `sourceId` (first declaring owner wins). It is a pointer to code: stored on the report, it would be a field anyone with `reports.manage` edits, and "duplicate to edit" would inherit it.
+- feat(reports): the view resolves through the implementations registry, which only holds the views of a trusted, enabled package — untrusted, disabled or older kernel means the standard body, never a blank tab. A view that throws while rendering falls back to the standard body with `@core.reports/view.failed`. Only the tab swaps: a `report` widget node and the curated `ReportView` keep the declared body, so a view composing its own report does not render itself.
+- feat(host-api): `useReportFrame()` in `@microteia/report` — `{ report, result, isLoading, prompts, run }` inside the report tab, `null` elsewhere. The frame keeps title, warnings and Export / Print / Subscribe and owns the run; the view calls `run(prompts)` and the frame remembers the answers, so export and subscription act on what the view shows.
+- feat(check): `@core.marketplace/issue.report.view-unknown` refuses a `view` that is not a `views[].key` of the same package.
+- feat(locale-pt-br): `issue.report.view-unknown` and `view.failed` translated; package bumped to 1.227.0.
+
+#### [9.278.1] — 2026-11-18
+
+- fix(reports): a reader prompt whose `path` crosses references (`order.customer` on a report over `orderItems`) is now asked with the control of the field at the END of the path — the record chooser for a reference, the options for a list, the date picker, the checkbox — at any depth and through `multi` references (the server already filters those by membership). The report screen resolved the prompt's field from the designer's path list (`useReportPathOptions`), which goes one hop and leaves out the reference on the far side, so the prompt fell back to a free text box where neither the name nor the id matched anything. It now walks the schema with `promptFieldOf` (`fieldAtPath` + `filterFieldOf`), the walk group labels and cell text already used (#2).
+- fix(reports/server): a single value answering an `in` prompt counts as a list of one (`promptOperand`, in `runReportQuery`). `run-report` step parameters are text fields, MCP `run_report` passes what the agent wrote, and the screen's text fallback sends a string — and `in` with a scalar matched nothing, returning an empty report indistinguishable from "no rows". Applies to reader prompts and their `default` only; `dataset.where` is not rewritten.
+- feat(report-design): the reader-prompt path picker (only it) also offers the reference one hop away (`useReportPathOptions(..., { hopReferences: true })`), so an organization's own report can declare `order.customer` too.
+- docs(authoring): §11 states that prompt paths may cross references and that `in` takes a list, a single value counting as a list of one.
+
+#### [9.278.0] — 2026-11-18
+
+- feat(marketplace): every extension operation (install, update, import, uninstall, activate, publish, restore, migrate, delete) now shows a floating progress card naming the gesture and the extension, plus an indeterminate bar on the busy row with its actions kept visible. The only signal used to be the row's button turning disabled — hidden along with the actions once the pointer left the row — so a slow install looked like nothing was happening until the final toast. The card appears after a 300 ms delay, so instant toggles do not flash it.
+- feat(locale-pt-br): `progress.*` keys translated; package bumped to 1.226.0.
+
+#### [9.277.0] — 2026-11-17
+
+- feat(screens): `ScreenDefinition.listOrder` — up to three `{ path, dir }` keys (the `QueryOrderBy` shape of the aggregation's `latest`) that order the screen's own list AND the tab it becomes inside its parent. Until now the child tab always showed the most recently created record first, and only an extension written in code (`useEntityList({ sortRecords })`) could change that. Keys are fields of type `text`, `masked`, `number`, `currency`, `date` or `time` (not `multi`), or `createdAt`/`updatedAt`; `select` and `reference` are refused because they would order by option key and record id. The order is applied in memory with `deterministicRecordOrder` (empty last in both directions, ties broken by creation date and id), never by Firestore: an equality on the parent link ordered by another field needs a composite index per screen, and a server `orderBy` drops documents without the field. Code-level `sortRecords` still wins. KERNEL_VERSION 2.137.0 (`LIST_ORDER_SINCE_KERNEL`); an older kernel ignores the key.
+- feat(records/list): a screen's own list with a declared order stays on the collection window instead of paging by creation (`hasDeclaredOrder`), as a `sortRecords` list already did, and `windowNotice` now reports a full window (`list.order.window`) — the server-side search still reaches older records.
+- feat(form-design): a "Record order" section in the "Card" tab edits the keys, validated by `listOrderIssues` before saving.
+- feat(marketplace): `screens[].listOrder` travels in the package, is refused by `check` when a key names a missing field, a type that does not order, a repeated field or an unknown direction (`packageListOrderIssues`), and survives an update that does not declare one.
+- feat(portal): `getPortalContext` sends `listOrder` with only exposed-field keys and never `createdAt`, which the projection does not keep (`guestListOrder`); the shell orders the top-level list and the child tab with it (`orderPortalRecords`).
+- feat(agent): `describe_screen` reports `listOrder`, so the agent presents records in the order a person sees them.
+
+#### [9.276.0] — 2026-11-17
+
+- feat(widget/filters): the dashboard filter bar gains choice filters — `control: 'record'` picks records of the screen named in `collection`, `control: 'lookup'` picks options of that list, with their colours. Both pick several by default; `multi: false` restricts the choice to one. Until now the bar offered only `period` and `text`, so a dashboard filtered by one client could not be declared: binding a `text` filter to a reference prompt made the reader type a record id, and a compact `view` could only fix the answer. The control is the report's own (`FieldFilterInput` over a synthesized `reference`/`select` field passed through `filterFieldOf`), and the answer reaches every bound report as a LIST of ids or keys (`widgetFilterAnswer`) — the shape the report already sends for a reference prompt, and the only one both `eq` and `in` read. A contribution is not rewritten on installation, so a package screen whose key gained a suffix is resolved on read (`resolveSettingsOptionsScreen`, with the contributing `pluginId` now passed to `WidgetRenderer`); a source the organization lacks or the reader cannot read leaves the filter out of the bar.
+- feat(marketplace/check): a choice filter's `collection` is a package reference (`widgetOutRefs`), refused like a field's when neither the package nor a declared dependency brings it; and the widget kernel gate is now per feature (`widgetFeatureSinceKernel`) — a package admitting kernel 2.112.0 but not 2.136.0 is refused, since there a choice filter would render as a text box that filters nothing.
+- KERNEL_VERSION 2.136.0. pt-BR locale package 1.224.0.
+
+#### [9.275.1] — 2026-11-17
+
+- fix(workflow/editor): the Loop step's "Item name" hint said the current item was read as `input.{name}` (or `input.field` for an object). The engine publishes it under `output.<loopId>` — an object item spread there, a scalar at `output.<loopId>.<itemName>` — as AUTHORING.md documents; an expression written from the hint read nothing. The hint now shows the loop's own identifier when it is readable, `loopId` otherwise. pt-BR locale package 1.223.1.
+
+#### [9.275.0] — 2026-11-17
+
+- feat(workflow/history): execution history is retained for `EXECUTION_HISTORY_RETENTION_DAYS` (90) after the latest of `startedAt`, `finishedAt` and `resumeAt`, so a run waiting on an approval or a long `delay` is kept until it resumes. History used to be kept forever, including the text a step read and the body of a mail message whose own marker expires in 32 days.
+- feat(workflow/clock): `runWorkflowClock` sweeps expired history once an hour (the tick whose minute falls in the first interval), after the clock rounds, with a 30 s budget; what does not fit waits for the next hour. Summary and `detail/run` are deleted in one batch. A sweep instead of a TTL policy because a TTL on the summary leaves the detail subcollection behind, a TTL on the `detail` collection group would reach any record subcollection with that name, and pre-9.274.0 single-document executions have no field to expire on — the sweep removes them by the same dates.
+- feat(firestore): field override `workflow_executions.startedAt` with a `COLLECTION_GROUP` ascending index, for the sweep. Deploy indexes before the functions; until the index exists the sweep logs an error and the clock is unaffected.
+
+#### [9.274.0] — 2026-11-17
+
+- feat(workflow/history): an execution is two documents — the summary (`workflow_executions/{id}`: `schema: 2`, status, times, `eventId`, `actorId`) readable by every member, and the detail (`…/detail/run`: logs with context, inputs and outputs, and the final outputs) readable only with `automation.manage`. Written in one batch. Firestore rules cannot project fields, and the single document let any member read the triggering record, a document's text or a personal mailbox's e-mail regardless of record visibility or collection read permission. Pre-existing single-document executions have no `schema` and stay with `automation.manage`, with no migration.
+- feat(firestore): composite index `workflow_executions` (`workflowDefinitionId`, `schema`, `startedAt` desc) for the summary-only query a non-manager's rule can prove.
+- feat(mcp/get_workflow_run): log and outputs only to `automation.manage` or to the access whose user started the run (`actorId`); otherwise the status and `detailWithheld: true`. Log messages travel with the detail because their parameters carry values.
+- feat(ui/workflow): the executions tab reads the detail only with `automation.manage`, re-reading it only when a summary changes state, and says so to everyone else; execution status and step level are translated.
+
+#### [9.273.5] — 2026-11-17
+
+- fix(workflow/history): the step context input is written once (the event payload) instead of on every step — it repeated the previous outputs, adding ~105 KB per step after a 100 000-character read, until the execution passed Firestore's 1 MiB and was not written at all (no outcome for the Data Processor, `get_workflow_run` pending forever).
+- fix(workflow/history): `historyRecord` trims every text in the stored copy to its first 2 000 characters plus `… [+N]`; what still does not fit keeps only the messages with `run.history-too-large`, and the repository falls back to that when Firestore refuses the document (code 3). The run itself still receives everything.
+- fix(rules): `workflow_clock/resume_*` (a suspended run's event and outputs) is no longer readable by clients; the editor only reads schedule entries by definition id.
+
+#### [9.273.4] — 2026-11-17
+
+- docs(authoring-guide): end-to-end example in §10 — `<prefix>_document.saved` → `read-document` (`layout: 'lines'`) → a script split into a tested parser and the sandbox file that writes, with `sha256` as the fingerprint against importing the same file twice; the e-mail (`save-mail-attachment`) and Data Processor (`fillFrom`) entries to the same parser; the run history does not follow record visibility.
+
+#### [9.273.3] — 2026-11-16
+
+- fix(workflow-editor): the step editor resolves event field labels once, in `EditWorkflowStep`'s `eventFields`, so every consumer (its own event select, `MappingValueControl`, the expression autocomplete) gets text. 9.273.2 fixed only `MappingValueControl`, and the step editor draws its own select — the raw reference was still on screen.
+
+#### [9.273.2] — 2026-11-16
+
+- fix(workflow-editor): `MappingValueControl` resolves the event field labels (`label(f.label)`) before handing them to the select. The event catalog labels are message references (`@core.automation/event-field.parent-id`), and the closed select showed the raw reference; `ConditionBuilder` already resolved them. Found while testing `read-document` end to end.
+
+#### [9.273.1] — 2026-11-16
+
+- fix(documents): `FirebaseRecordDocumentRepository.addDocument` drops `undefined` fields before `addDoc`. The Documents tab sends `type: undefined` when no type is chosen, and `createdByPhotoUrl: undefined` for a user without a photo; Firestore rejects `undefined`, so the upload failed after the file was already in the bucket, leaving an orphan file and no document. Found while testing `read-document` end to end.
+
+#### [9.273.0] — 2026-11-16
+
+- feat(workflow): `read-document` step — the text of one document in a record's Documents tab (PDF text layer, `text/*`, JSON, XML) for the next step to process. Inputs `collection`, `recordId`, `documentId`, `pages` (`1`, `1-3`, `2,4`), `layout` (`flat` | `lines`); outputs `text` (pages separated by `\f`), `hasText`, `pageCount`, `pagesRead`, `name`, `contentType`, `size`, `sha256` of the content read. Before, a document's content only reached an automation through the Data Processor, with a person at the screen; an e-mail attachment or a portal upload could not be processed unattended. Kernel 2.135.0 (`READ_DOCUMENT_SINCE_KERNEL`).
+- security(workflow): the document's `storagePath` is written by the browser and not checked by the rules, so the step only reads a path under `tenants/{t}/{collection}/{record}/` of that same record — otherwise a member who can attach could point a document at a stored personal e-mail (`mail_messages/`) or another record's file, and the step, which runs as the organization, would read it.
+- feat(workflow): refusal instead of truncation above `MAX_SOURCE_TEXT_CHARACTERS`; a page the document does not have is refused; a scanned PDF is a success with `hasText: false`; password-protected, unreadable, missing and non-text files fail with their own message.
+- build(functions): `pdfjs-dist` 6.0.227 (the browser's version), loaded through Node's `require(esm)` with a real `import()` fallback — the functions compile to CommonJS, which would rewrite `import()` into `require()`. Text joined by the shared `pdfPageText`, so a parser written against the Processor's text reads the step's text the same way.
+- docs(authoring): the step in the step reference of the authoring guide. pt-BR 1.221.0.
+
+#### [9.272.0] — 2026-11-16
+
+- feat(workflow): `parameters[].fillFrom` (`sourceText` | `sourceName`) on a top-level `String` parameter of a `workflow.called` automation. The Data Processor (`runWorkflow`) and the `ai-extract-parameters` step deliver the text they were given — and the file name — to that parameter as it arrived, and leave it out of the schema sent to the model; with no other parameter, no model is called and no AI connection is required. Before, the text only fed the model, so an extension that parses a known layout in a sandbox script had to ask a model to copy thousands of characters into a `String`, bounded by its output limit and free to change a digit unnoticed. The role belongs to the invocation, not to a screen, so the same automation behaves the same from the Processor and from a step woken by an e-mail. From any other entry point (action, `call-workflow`, MCP) it is an ordinary `String`.
+- feat(workflow): `MAX_SOURCE_TEXT_CHARACTERS` (100,000): `runWorkflow` refuses a longer text (`processor.text-too-large`) instead of cutting it, and the Processor says so before running. The text rides in the event payload and back in the execution history.
+- feat(package): `fillFromIssues` refuses `fillFrom` outside `workflow.called`, on a non-`String` or list parameter, inside an `Object`, repeated, or with an unknown value (`issue.workflow.fill-from-invalid`), and a package that declares it needs kernel `2.134.0` (`PARAMETER_FILL_FROM_SINCE_KERNEL`) — an older kernel would ignore it and send the text back to the model. Kernel 2.134.0.
+- refactor(processor): the text of a PDF page is built by `pdfPageText` (shared with the functions), so the server-side document reader that comes next joins the same PDF into the same text. `flat` keeps the Processor's previous output byte for byte; `lines` keeps the PDF's line breaks.
+- feat(editor): the parameter editor of a called automation offers "Filled with", and the JSON form accepts `fillFrom`. pt-BR 1.220.0.
+
+#### [9.271.0] — 2026-11-16
+
+- feat(default-extensions): built-in extensions can be marked as default for new organizations. `defaultMarkIssues` only applies the cap to a built-in, and `defaultUnmarkIssues` never holds one (whoever installs a dependent installs its built-in dependency). The motivating case is the translation pack: with only `defaultLocale`, a new organization had its seeded data in the chosen language and its interface in the source language.
+- feat(functions): `defaultInstallPlan` treats a marked id that is not in the catalog as a built-in and puts it first — the server does not know the bundle, and a translation pack must be installed before the catalog extensions whose seeds it translates. The browser checks it exists; one the bundle lacks goes to `failed`.
+- feat(gate): `DefaultExtensionsGate` installs a default built-in from the bundle, and renders through `useProspectiveCatalog`, which renegotiates the locale as if the pending packages were installed and REBUILDS the catalog — the kernel already ships some Portuguese (sign-in, license), so the active locale may already be `pt-BR` with source-language fill, and merging on top of it let that fill win.
+- fix(gate): a round only clears the in-progress mark it set. Settling an extension updates the list through `onSnapshot` before the write resolves, so the next round had already started; clearing blindly opened a second, parallel install of the same extension, which failed on the first one's artifacts (`artifact.id-taken`). Hidden while there was a single default extension. The progress counter is also updated before the settle write, not after it — the shrunken list arrived first and showed "1 of 1" for an instant instead of "2 of 2".
+
+#### [9.270.0] — 2026-11-16
+
+- feat(registration): `system/registration.defaultLocale` — the language every new organization starts with. `openOwnedTenant` writes it to `i18n.locale` in `tenants/{id}/settings/tenant` before staging the default extensions, so screen seeds (resolved server-side in the organization's stored locale) are written in it. Before, a new organization had no stored locale and its default extensions seeded English text, even with a translation installed. Validated by shape only, in `registrationPolicyOf` and in the Rules.
+- refactor(functions): `StageDefaultExtensionsUseCase` → `StageOfficeDefaultsUseCase` and `IDefaultExtensionOnboardingRepository` → `IOfficeDefaultsRepository`; the locale and the extension list fail independently and are logged.
+- feat(access): language selector for new organizations in Access Management › Users (installed locales plus the stored one).
+
+#### [9.269.1] — 2026-11-16
+
+- fix(console/deploy): the first deploy of a new installation runs with `--force` again, and a function that deployed without a cleanup policy no longer counts as failed (Console 2.43.6). No kernel change; the package is rebuilt so the history keeps one entry per package version.
+
+#### [9.269.0] — 2026-11-15
+
+- feat(marketplace/default): `system/registration.defaultExtensions` lists the catalog extensions every new organization receives installed. The mark points at the ID, never at a version: the current catalog version is installed, which is safe because every catalog version was proven installed before publishing. `SYSTEM` toggles it from the Catalog tab with `arrayUnion`/`arrayRemove`, so two administrators marking different extensions do not overwrite each other.
+- feat(schema/plugin): `defaultExtensions.ts` (synced to `functions/`) refuses to mark an extension that is not approved, whose current version carries no `proof`, beyond `DEFAULT_EXTENSIONS_MAX` (30), or with a dependency that is neither kernel, built-in nor default; and refuses to unmark one another default depends on. `registrationPolicyOf` reads the list, keeping only valid plugin ids, once each.
+- feat(rules): `system/registration` accepts `defaultExtensions` as a list of at most 30. `public_extensions` refuses to deprecate or delete a default extension, even for `SYSTEM` — the next new organization would look for it in the catalog and not find it. Requires `npm run deploy:rules`.
+- feat(tenant/bootstrap): `openOwnedTenant` (self-service and `createOrganization`) stages `tenants/{id}/extension_onboarding/defaults = { pending, failed }` through `StageDefaultExtensionsUseCase`: `defaultInstallPlan` keeps only approved, proven entries and orders dependencies first. It is written BEFORE the owner becomes a member, because the browser treats the member as the end of provisioning and reads the list on its first load. A failure is logged and never blocks the organization. `extension_onboarding` is a reserved collection; members read it, `extensions.manage` updates it, no client creates it.
+- feat(workspace): `DefaultExtensionsGate` wraps the routes and, while the list has entries and the user can `extensions.manage`, installs them through the same `install()` as the Extensions screen (`source: 'public'`), one per round — `install()` decides with the copies known at the render it was created in, so a second install in the same loop would not see the first. A built-in dependency gets its own round first. Each entry leaves the list only after it is installed, so a closed tab resumes; a failure waits for "try again" or "continue without it", and an entry no longer in the catalog is deferred without asking.
+- known limit: `microteia provision` still derives the backend to keep from installed copies only. If the last organization holding a default extension uninstalls it and `--prune` runs, the next new organization receives it with its backend pending until the following `provision`.
+
+#### [9.268.0] — 2026-11-15
+
+- feat(marketplace/publish): publishing to `public_extensions` is now the `publishExtension` callable (group `deploy:marketplace`), and it publishes the copy INSTALLED in the publishing organization — it takes no package. It refuses a copy that is not installed, deactivated or first-party (`builtin`), whose backend is not applied in the project, that owes a required migration, whose host code is not trusted, or whose dependencies are not reachable by whoever installs from the catalog (kernel `core.*`, built-in, or approved in the catalog within the declared range). Before, the catalog accepted a version that came up nowhere, and every organization that installed it inherited a pending item it had no way to resolve.
+- feat(marketplace/publish): the catalog entry carries `proof: { tenantId, version, revision, provenBy, provenAt }`, `revision` being the `contentFingerprint` of the package. An entry published before the rule stays installable; when the owner's installed copy is identical, the same callable proves it without a new version (`kind: 'prove'`).
+- feat(marketplace/publish): a version that leaves an approved catalog extension outside its declared range is refused with `details.issues`, and published only with `acceptDependentRanges` — refusing always would deadlock two extensions upgrading together. The browser maps it to `DependencyRangeRefusal` and asks in the install dialog. Broken artifact references and event prefixes against the catalog are checked in the store with `dependentRefIssues`.
+- feat(schema/plugin): `publicationProof.ts` (synced to `functions/`) holds the shared rule — `publishRefusal`, `publicationProofIssues`, `catalogDependentIssues`, `publicationKind`, `packageHasCode`. `isBackendRequirementApplied` (`backendRequirement.ts`) and `hasBlockingMigrationsAmong` (`migration.ts`) now back both the Extensions screen and the callable.
+- fix(rules): `public_extensions` no longer accepts client writes: `create` is denied to everyone, and `SYSTEM` may only change `status` to `approved` or `deprecated`. A proof written by a client would be the client's word. Requires `npm run deploy:rules` together with the function deploy.
+
+#### [9.267.0] — 2026-11-15
+
+- feat(sdk): `scripts[]` and `migrations[]` accept `sourceFile` (a path or a list) and `sourceTs` as a list, merged by `mergeScriptParts` into the one text the sandbox runs. The merge drops imports between listed files and the `export` in front of declarations, refuses any other import (`import type` is erased), refuses `export default`, and refuses a top-level call (`main()`) outside the last file. Without it, the logic that can be wrong in a script had no way out to a pure file with a test beside it, which is what `AGENTS.md` asks for. `mergeScriptSources` joins the barrel for sources that arrive as text (`?raw`).
+- feat(sdk/compile): the compiler now fills a script's `compiledJs` with `transpileScriptSource`, and transpiles every migration at build time. A hand-written `compiledJs` is still accepted beside a single-text `sourceTs`, unchanged byte for byte; beside a merged or file source it is refused. A migration the organization would refuse when it runs is now refused by `build`.
+- fix(scripts): the module guard no longer matches the words `import`/`export` inside comments, strings, templates or regex literals (`domain/services/scriptModuleSyntax.ts`). It refused `// export the totals` or `log('import ok')` with "scripts cannot use import, export or require", leaving the author nothing to remove.
+- fix(sdk/merge): `function` declarations now count as top-level names in the collision check of both merges. Outside an ES module a second `function` of the same name silently replaces the first.
+- docs(sdk): AUTHORING.md §10 gains "A script in several files"; `library-example` 1.1.0 splits `normalize-code` into a pure rule with its test.
+- No `KERNEL_VERSION` change: the installed package still carries one `sourceTs` per script.
+
+#### [9.266.1] — 2026-11-15
+
+- feat(integrations): reference Cloudflare Email Worker for forwarded e-mail (`integrations/cloudflare-email-worker/worker.js`). Every `<NAME>_URL` + `<NAME>_SECRET` pair is an installation, tried in name order until one does not answer `unknown-recipient`; non-mailbox addresses go to `FALLBACK_TO` or are rejected; 413 rejects, 5xx throws so the sender retries. `scripts/cloudflareEmailWorker.test.ts` runs it and checks its signature with `inboundSignatureIssue` and its headers and address format against `MAIL_INBOUND_HEADERS` and `MAIL_INBOUND_TOKEN_LENGTH`, so the pasted copy cannot drift from `mailInbound`.
+
+#### [9.266.0] — 2026-11-15
+
+- feat(mailboxes): forwarding mailboxes carry a step-by-step guide on their card (Gmail, Outlook, other services), open while nothing has arrived yet or a confirmation is pending, and one click away afterwards.
+- feat(mailboxes): `MailboxView.forwardingRule` — the senders, subjects and a ready Gmail search derived from the resolved filters of the automations the mailbox feeds, computed by `manageMailbox` with the same resolution the delivery uses (`subscribedWorkflows` + `withResolvedFilters`). Server-side because a member configuring their own mailbox may not be allowed to read those automations. `forwardingRuleOf` in `domain/schema/mailbox.ts`.
+- fix(ui/CopyButton): `inline` mode. The button was absolutely positioned for code blocks, so next to the forwarding address it landed in the corner of an unrelated ancestor and did not show.
+- feat(locale-pt-br): 1.216.0 with the guide's translations.
+
+#### [9.265.1] — 2026-11-14
+
+- fix(assistant/panel): a turn refused for lack of an AI connection (`ai.no-default-connection`, `ai.default-key-missing`, `ai.connection-not-found`, `error.provider-unsupported`) now says where to fix it — `panel.ai-setup` with an "Open AI connections" shortcut to `tenant-settings:ai` for `ai.manage`, `panel.ai-setup.ask` otherwise — as the Data Processor and Report Design already did.
+- chore(locale-pt-br): 1.215.1.
+
+#### [9.265.0] — 2026-11-14
+
+- feat(workflow/mail): step `save-mail-attachment` (`core.steps`) saves the attachments of a delivered e-mail to a record's Documents tab — `message` (the `mail_messages` key, `event.id`), `collection` (`documents-collection` picker), `recordId`, optional `nameContains` / `contentType` / `documentType`. `SaveMailAttachmentUseCase` mirrors `AttachDownloadToRecordUseCase` (screen exists, `hasDocuments`, record exists) and writes through `IRecordDocumentWriter`; none matching is success with `count` 0, oversized ones go to `tooLarge`. `appendsEachRun`.
+- feat(workflow/mail): step `mail-search` searches an IMAP mailbox on demand, newest first (`MailReadSession.listRecent`), by `from` / `subject` / `days` (1–30) — office mailboxes, or a member's mailbox subscribed by this very workflow (`mailboxSearchableBy`); unknown and forbidden answer alike. Read-only (`EXAMINE`), cursor untouched. Output bounded for the 1 MB execution document: 50 headers, or 20 with `includeBody` (text cut at 10,000 chars, no HTML). Package gate `MAIL_STEPS_SINCE_KERNEL`. KERNEL_VERSION 2.133.0.
+- feat(functions/mail): every delivered message is stored raw at `tenants/{t}/mail_messages/{key}/message.eml` (`StorageMailRawStore`) BEFORE the delivery transaction, and the path rides on the mark (`rawStoragePath`); `onMailMessageDeleted` deletes the file when the 32-day TTL removes the mark (exact-path guard). `MailReadSession.fetch` now returns `{ mail, raw }`; envelopes carry `fromName` and `date`. `storage.rules` reserves `mail_messages` (no SDK access, owner included) — run `deploy:rules` and `deploy:mail`.
+- chore(locale-pt-br): 1.215.0.
+
+#### [9.264.6] — 2026-11-14
+
+- fix(ui/radio): `RadioGroup` scopes the native `name` per instance (`${name}-${useId()}`). Browsers group radios by `name` across the whole document, so the fixed `execution-mode` of `ConditionBuilder` turned every Switch path's "When to run" into one group: checking one path unchecked the others, and the selection vanished.
+
+#### [9.264.5] — 2026-11-14
+
+- fix(mail): saving a mailbox with a different `backfillDays` > 0 now resets the read cursor, so the next IMAP read looks back that many days. It used to apply only to the very first read: a mailbox already reading had no way to fetch what arrived before it was connected, and the form field looked like it did nothing. Lowering it to 0 keeps the cursor (resetting would mark "now" and drop what arrived since the last read). The rule moved from `FirestoreMailboxRepository` to `mailboxKeepsCursor` in the shared schema.
+- fix(mail): `MAIL_MESSAGE_RETENTION_DAYS` is now `MAILBOX_MAX_BACKFILL_DAYS + 2` (32, was 30). IMAP `SINCE` is per day with no time zone, so a full 30-day window could reach a message whose delivery mark had already expired and deliver it again.
+- fix(mailboxes): the mailbox card shows when the last e-mail was delivered (`health.lastDeliveredAt`) instead of the count of the last check, which read "0 delivered" on almost every check. New message `mailbox.status.ok-none`; locale pt-BR 1.214.1.
+
+#### [9.264.4] — 2026-11-14
+
+- fix(sdk/build): the `required-unsent` action warning only fires for an action some screen of the package wires as a button (`cardActionIds` / `viewActionIds`, screen patches included). An action no screen lists is run from view code with `runAction({ params })`, where the required parameter arrives in `params`; it was reported as "every run is refused before the first step" for a button that does not exist. Authoring-only: `KERNEL_VERSION` unchanged.
+
+#### [9.264.3] — 2026-11-14
+
+- fix(console/provision): the installation-gate check accepts an extension id held in a same-file `const` (Console 2.43.4). No kernel change; the package is rebuilt so the history keeps one entry per package version.
+
+#### [9.264.2] — 2026-11-14
+
+- fix(console/provision): the Console installs function dependencies before every provision deploy (Console 2.43.3). No kernel change; the package is rebuilt so the history keeps one entry per package version.
+
+#### [9.264.1] — 2026-11-14
+
+- fix(assistant): tool-call pairing moved from history load (`toModelHistory`) to request time (`toModelMessages` / `pairToolResults`). Resuming an approved write loaded a history ending on the pending call, closed it with a synthetic `{"interrupted":true}` result, and then appended the real one — the provider got two results for one call id and OpenAI rejected the follow-up request ("messages with role 'tool' must be a response to a preceding message with 'tool_calls'") after the write had already run. Each call now gets exactly one result, placed before any user text; a result whose call was compacted away is sent as text instead of being dropped, so the model does not repeat an approved write.
+
+#### [9.264.0] — 2026-11-14
+
+- feat(workflow/mail): `MailFilter.fromSetting` / `subjectSetting` name an office list setting (`settings/tenant.values[key]`) that REPLACES `from` / `subject` when filled; empty, the declared terms apply. Package-owned filters stay adjustable by the office across updates. Resolved at delivery (`withResolvedFilters`, one settings read per mailbox and only when a filter cites a setting, via `officeSettingValues`); the engine re-check drops setting-backed dimensions (`mailFilterWithoutSettings`). Package gate: `MAIL_FILTER_SETTINGS_SINCE_KERNEL`. KERNEL_VERSION 2.132.0.
+- feat(mail/imap): `MailboxSettings.backfillDays` (0–30, default 0). A first read (or one after the cursor was reset) with a window lists `SINCE now − N days`, delivers, then continues by UID; already-delivered messages stay deduplicated by the `mail_messages` mark.
+- chore(locale-pt-br): 1.214.0.
+
+#### [9.263.0] — 2026-11-14
+
+- feat(mail/forward): second mailbox source `forward`. Saving one generates a 24-char address code once (never rotated — it would break the person's forwarding rule), indexed at root `mail_inbound_addresses/{code}` → `{tenantId, mailboxId}` in the same transaction. Forward mailboxes have no password, no connection test and `nextPollAt: null` (out of the poll queue); a mailbox switched from IMAP to forward leaves the queue on its next release.
+- feat(functions/mail): `mailInbound` (`onRequest`, 120 s, 1 GiB) takes the raw RFC 822 message from any inbound provider adapter with `x-microteia-recipient` (envelope recipient), `x-microteia-timestamp` and `x-microteia-signature` = hex HMAC-SHA256 of `<timestamp>.<recipient>.<body>` (5 min tolerance). 401 bad/stale signature, 413 above 20 MB, 404 when not configured, 202 for every signed message (unknown recipients included — no address enumeration, no endless retries), 500 on internal error (retry-safe through the `mail_messages` mark; messages without `Message-ID` are keyed by the body hash).
+- feat(functions/mail): optional installation parameters `MAIL_INBOUND_DOMAIN` and `MAIL_INBOUND_SECRET` (`functions/.env.example`); `manageMailbox list` now returns `{ mailboxes, forwardingAvailable }` and each view carries `address` and `forwardingConfirmation`.
+- feat(mail/forward): Gmail's forwarding confirmation (`forwarding-noreply@google.com`) is recognised and stored on the mailbox (code from the subject, link from the body) instead of reaching any workflow; the first real message clears it.
+- refactor(functions/mail): IMAP and forward share `parseMailSource` (`data/services/mailParsing.ts`) and `deliverParsedMail`, so the same message yields the same payload, mark and recipients whichever way it arrived.
+- fix(functions/mail): `mailparser` only derives `text` from top-level HTML; inside `multipart/related` (any e-mail with an inline logo) `event.text` was empty. It now falls back to `html-to-text` (direct dependency, same version mailparser uses).
+- chore(locale-pt-br): 1.213.0. Console 2.43.2 documents the `mail-inbound` prerequisite.
+
+#### [9.262.1] — 2026-11-14
+
+- fix(deps/functions): `nodemailer` 7.0.13 → 10.5.0 for the office SMTP transport (`SmtpEmailTransport`). Every 7.x release is affected by published advisories — SMTP command and header injection via CRLF, address-parser denial of service, allow-list bypass of recipient domains, and TLS servername reuse across pooled transports. Version 10 ships its own type declarations, so `@types/nodemailer` is gone. The transport options and the `List-Unsubscribe` header are unchanged.
+
+#### [9.262.0] — 2026-11-14
+
+- feat(workflow/mail): new trigger `mail.received` (`domain/schema/mailbox.ts`, shared). A workflow declares `mailFilter` (`from`: address, domain incl. subdomains, or `*.domain`; `subject` terms, case- and accent-insensitive; `hasAttachments`) and `subscribable`; the kernel, not the workflow, reads the mailbox. The engine re-checks the filter (`run.skipped.mail-mismatch`). Package gate: `MAIL_RECEIVED_SINCE_KERNEL` and `mailFilterIssue`. KERNEL_VERSION 2.131.0.
+- feat(functions/mail): `pollMailboxes` (`onSchedule`, every 5 min, 540 s, 1 GiB) reads due mailboxes of every tenant through a collection-group query on `mailboxes.nextPollAt`, claims each in a transaction (`leaseUntil`, 10 min) and polls it over IMAP read-only (`EXAMINE`, `imapflow` + `mailparser`). The first poll marks `uidNext - 1` and delivers nothing; a server-side `SEARCH` prefilter applies only when every subscribed workflow narrows the same dimension; bodies are fetched only for messages some workflow wants; the cursor advances only over delivered messages; a `UIDVALIDITY` change resyncs by `SINCE`. At most 50 messages per poll.
+- feat(functions/mail): delivery is one transaction — `mail_messages/{sha256(mailbox + Message-ID)}` (TTL 30 days) plus one `workflow_events` doc per workflow with id `mail_<hash>_<workflowId>` and `target`; an existing mark returns `duplicate` and publishes nothing. Undelivered mail is never stored. The transition to failure writes a CRITICAL audit entry; `health` keeps the classified failure (`auth`, `connection`, `folder`, `read`).
+- feat(functions/mail): `manageMailbox` callable (`list`, `save`, `remove`, `test`) is the only door: `mailboxes.connect` for one's own mailbox, `mailboxes.manage` (requires connect) for office and members' mailboxes. A member mailbox may only subscribe `subscribable` workflows; others' mailboxes answer `not-found`; the password goes into `mailboxes/{id}/secrets/current` and never comes back; `test` uses the stored credential only. New deploy group `deploy:mail`.
+- feat(ui/mail): page "E-mail mailboxes" (`mailboxes`, nav in the automation group, `mailboxes.connect`) and the trigger editor for `mailFilter`/`subscribable` in the workflow editor.
+- feat(rules): `mailboxes`, `mailboxes/*/secrets` and `mail_messages` are closed to every client and reserved on both ends; new field overrides `mailboxes.nextPollAt` (collection group) and TTL on `mail_messages.expiresAt` — run `deploy:rules` and `deploy:indexes`.
+- fix(workflow): both workflow definition mappers (web and functions) dropped `changeType`/`changedFields` since they were introduced, so the engine ran save-triggered workflows on every save and the editor wiped the filter on the next save. They now read both, plus `mailFilter` and `subscribable`.
+- chore(locale-pt-br): 1.212.0 with the new keys.
+
+#### [9.261.0] — 2026-11-13
+
+- feat(ui/command-palette): the provider context gains `dockPanels` (the dock panels this person can open, filtered by permission and `requiresFunction`) and `openDock(key, intent?)`, also for extension providers (`MicroteiaCommandContext` in the type defs). `DockCommandProvider` (`core.workspace`) adds "Open <panel>" for every dock panel. KERNEL_VERSION 2.130.0.
+- feat(ui/dock): `open(key, intent)` hands a request to the panel, which subscribes with `subscribeIntent(key, handler)`; an intent sent before the panel mounts is kept and delivered on subscription. The assistant takes `new-conversation` from its palette command (`AssistantCommandProvider`).
+- feat(sdk/validate): `slotKernelIssues` refuses `dock.right` or `requiresFunction` in a package whose kernel range admits versions below `SLOT_DOCK_SINCE_KERNEL` (2.129.0), where it would install and show nothing (`issue.package.slot.kernel`). The authoring guide documents the dock and `requiresFunction`.
+- feat(ui/markdown): `MarkdownContent copyableCode` adds a copy button to every code block (reusing `CopyButton`); the assistant answers use it.
+- test: `backendFunctionAvailability`, `filterVisibleSlots` (extracted from `useVisibleSlots`), `assistantTools`/`toolNeedsApproval` (extracted from the handler into `domain/services/assistantTools.ts`) and `slotKernelIssues`.
+
+#### [9.260.0] — 2026-11-13
+
+- feat(ui/shell): new workspace region `dock.right` (`WORKSPACE_SLOT_SURFACES.dockRight`) — a panel pinned to the right of the tabs showing one slot at a time at full height (`WorkspaceDock`), with one toggle per panel in the top bar, `Cmd/Ctrl+J` to toggle the last one, drag-to-resize (320–760 px) and panels kept mounted after the first open. It is `ui.slot`, not a new extension point. KERNEL_VERSION 2.129.0.
+- feat(ui/slots): `UiSlotMetadata.requiresFunction` — a slot in any region appears only when an installed extension claims that Cloud Function and its backend is applied (`backendFunctionAvailability`, generalized from `agentAvailability`). Slot filtering (settings, permission, function) is a single `useVisibleSlots`.
+- feat(assistant): the assistant panel (`core.assistant` slot in `dock.right`, gated by `assistant.use` and `assistantChat`): conversation list and messages via `onSnapshot`, turns via `httpsCallable(...).stream()` with abort, a pure stream draft (`assistantItems.ts`) that keeps saved segments until the snapshot delivers them and batches text per animation frame, tool cards with translated labels and status, the approval card for `assistant.writeMode = confirm`, `/new` `/compact` `/help`, rename and delete.
+- feat(ui/markdown): `MarkdownContent` gains `internalLinks` for `untrusted` text — HTML and images stay blocked, links to the app (`/microteia/...`) open the tab. The assistant system prompt now links records as `/microteia/record:<collection>:<id>`.
+
+#### [9.259.0] — 2026-11-13
+
+- feat(functions/assistant): `assistantChat` streaming callable (`onCall` + `sendChunk`, 540 s) runs one question per call against the office default AI connection through `ai.chat`, using the agent tools in-process (`runAgentOperation`) with an `AgentSession` built from the Firebase login — `requirePermission(tenantId, auth, 'assistant.use')`, MFA included — instead of an agent token and an HTTP hop to `agentMcp`. Gated by `claimsFunction(tenantId, 'assistantChat')`.
+- feat(functions/assistant): `runAssistantTurn` drives the tool loop up to `ASSISTANT_MAX_STEPS` (12), persisting each finished message immediately; client abort (`response.signal`) aborts the provider request and stores the partial answer as `interrupted`. Write tools follow the tenant setting `assistant.writeMode` (`confirm` pauses the turn with `pendingCalls` and resumes with `approvals`; `auto`; `off` withholds write tools). Tools with a fixed permission the person lacks are not offered.
+- feat(functions/assistant): automatic compaction when `lastInputTokens` reaches `assistant.contextTokens × 0.75` (default 64k), or on `command: 'compact'`; the summary is a `kind: 'summary'` message and `contextStart` moves to it. Model history closes any tool call left without a result.
+- feat(firestore): reserved collection `tenants/{t}/assistantConversations/{id}` + `messages/{seq}` — owner-only read, client writes denied; `assistantConversation` callable renames/deletes (recursive). New composite index `assistantConversations (ownerId ASC, updatedAt DESC)`, the first index declared in an extension `manifest.backend.indexes`.
+- feat(marketplace): new extension `com.microteia.assistant` 1.0.0 — permission `assistant.use`, settings `assistant.writeMode` / `assistant.contextTokens`, and the claim on `assistantChat` and `assistantConversation`. New kernel message namespace `core.assistant`; `locale-pt-br` 1.209.0.
+
+#### [9.258.0] — 2026-11-13
+
+- feat(functions/ai): new `ai.chat` capability (`IAIChatProviderService`) provided by `core.ai` 1.1.0 for all five providers — multi-turn conversation with tool calling, streamed over SSE. Messages use a provider-neutral `ChatMessage { role, parts }`; `opaque` parts carry provider-only state (Anthropic signed thinking, Gemini thought signatures) back untouched and are dropped by any other provider. The provider assembles the final message and reports `stop` (`end | tool_use | max_tokens | refused`) and `usage` (input tokens include cache reads).
+- feat(functions/ai): shared SSE reader and streaming POST with a 5-minute ceiling combined with the caller's abort signal; AI calls had no timeout before. Provider failures surface as `ChatProviderError(status, detail)` with the provider's own message. Gemini receives the API key in the `x-goog-api-key` header and the schema in `parametersJsonSchema`; Anthropic requests use top-level automatic prompt caching.
+
+#### [9.257.0] — 2026-11-13
+
+- fix(ai/providers): `AnthropicService`, `MistralService` and `CohereService` ignored `AICallOptions`, so `systemPrompt` never reached those providers. Workflow detection, parameter extraction and report drafting put their whole instruction ("answer only with JSON …") in the system prompt, and Claude answered in prose, failing with `ai.invalid-response`. Anthropic now sends `system`; Mistral and Cohere send a `system` message and `response_format: json_object` when JSON is expected.
+- fix(ai/anthropic): the reply is the concatenation of every `text` block instead of `content[0].text`, which is a `thinking` block on models that reason. `temperature` is sent only to models that accept it (before Opus 4.7); later ones reject it with 400, and `claude-opus-4-8` was already offered in the model list.
+- feat(ai/providers): models that reason by default spend the connection's `maxTokens` on reasoning too, and a 2048 budget could end before the answer. Anthropic (after Opus 4.6) gets `output_config.effort: low`; OpenAI reasoning models (o-series, GPT-5, GPT-6) get `reasoning_effort: low` and no `temperature`; Gemini 3+ gets `thinkingConfig.thinkingLevel: low`. OpenAI now always sends `max_completion_tokens` instead of `max_tokens`.
+- feat(ai/anthropic): server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) on `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5` and `claude-fable-5-1|5-2`, so a safety decline is answered by another model instead of surfacing as an invalid-format error.
+- feat(tenant/ai): model suggestions updated to the current lineup of each provider.
+- refactor(tenant/ai): providers `ollama` and `other` removed from `AIProvider`/`Provider`. Neither had a backend service nor an endpoint field, so every call failed as an unsupported provider. A stored connection with either is still listed under the generic label so it can be deleted. Key `core.tenant` `ai.provider.other` removed. Theme tokens `aiOllama`/`aiOther` stay: they are part of the extension host API.
+
+#### [9.256.0] — 2026-11-13
+
+- feat(reports/design): the report authoring screen is reorganised into horizontal sub-tabs (General, Fields, Figures, Layout, Chart, Filters, Access) above a full-width preview. The settings panel has a capped height and scrolls on its own, and a header toggle hides tabs and panel so the preview takes the whole screen. Tabs show how many items each section declares. Spec issues stay visible outside the tabs, and the preview action moved from an unlabeled header icon to a labeled button next to the result, with an empty state. No change to the report spec or to what is saved.
+- chore(i18n): new `core.reports` keys `design.tab.*`, `design.settings.show|hide`, `design.preview.title|empty`; `com.microteia.locale-pt-br` 1.207.0.
+
+#### [9.255.0] — 2026-11-13
+
+- feat(workflow): approval delegation. New callable `delegateWorkflowTask` (in `deploy:workflow`): an assignee who has not voted passes the task to another office member with a reason; `delegateTaskAssignees` swaps them in place (the quorum slot is kept) and refuses self, someone who already decides (member or guest) and closed tasks. Stored in `delegations`, published in the step outputs, the receiver is notified, and the task list shows "Delegated to you by …".
+- feat(workflow): approval escalation. `approval` takes `escalateAfterDays` + `escalateToPermission`: without a decision by `escalateAt` (before the deadline, or none), members holding the permission join the assignees and are notified. `escalateDueApprovals` piggybacks on `runWorkflowClock` like reminders, with a COLLECTION_GROUP index (`status`, `escalateAt`) and a transactional `escalate` claim — once per task, notifying only who joined. `KERNEL_VERSION` 2.128.0.
+
+#### [9.254.0] — 2026-11-13
+
+- feat(workflow): parallel branches. New control node `Parallel` (`parallel: { branches: [{ id, label?, steps }] }`, 2–8 branches) runs every branch at the same time and continues when all finish, publishing `branches.<id>`. Loops take `concurrency` (1–10) to run several items at once; the output keeps item order. Not with `loop.query`.
+- refactor(workflow): the executor now threads the context through `executeSteps(…, ctx)`. Each branch and concurrent iteration runs in a `fork` with its own copies of `outputs`/`variables` and its own current step and log attribution (per-context `scopes`), so interleaved branches never read each other's step configuration. Sequential behaviour is unchanged (all prior engine tests pass).
+- feat(workflow): deterministic join in declared order (`joinBranches`): branch step outputs merge back; a variable changed by two branches keeps the later branch's value with a `run.parallel.variable-conflict` warning; a failed branch fails the node after the others finish (`run.parallel.branch-failed`); `exit` in a branch halts after the join. Pausing steps inside a branch fail (`run.delay.nested`) and are refused in packages.
+- feat(workflow): tree walkers (`stepTree`, `workflowReturn`, `actionReturn`, MCP summary, version diff), package validation (`issue.step.parallel-branches`, `issue.step.loop-concurrency-query`, feature-kernel gate) and the visual builder (fork bar, side-by-side lanes in the `info` colour, join bar; lane insert target). `KERNEL_VERSION` 2.127.0.
+
+#### [9.253.0] — 2026-11-13
+
+- feat(workflow): approval reminders. `approval` takes `remindEveryDays` (1–30): the task stores `remindEveryDays`, `nextReminderAt` (one interval after creation, never at the deadline) and `reminders`. `remindDueApprovals` piggybacks on `runWorkflowClock` (isolated like the HTTP queue): a collection-group query on open tasks with a due `nextReminderAt` (new COLLECTION_GROUP index), a transactional `claimReminder` per reminder, then notifies only pending voters — members to the task list, portal guests to the record — with dedup key `<task>:remind:<n>`. The next reminder counts from now, so a stalled clock never bursts. No new clock entry kind: resume, schedule and date triggers are untouched. `KERNEL_VERSION` 2.126.0.
+
+#### [9.252.0] — 2026-11-13
+
+- feat(workflow): approval by portal guests. `approval` takes `portalGuests: true`: the guests who see the event record now (`ResolvePortalGuestsUseCase`) are stored in `guestIds`, apart from member `assigneeIds`, and notified through the portal channel with the record as target. No record or a record outside the portal fails the step before creating the task.
+- feat(workflow): new callable `decidePortalTask` (in `deploy:portal`): active invite, uid in `guestIds`, and the guest must still see the record at decision time; it goes through `decideWorkflowTask` with `via: 'portal'`. Rules: a portal user reads a task whose `guestIds` contains their uid; index `guestIds` CONTAINS + `status` + `createdAt` DESC. The portal shows pending tasks on the record page (`PortalRecordTasks`).
+- feat(workflow): approval quorum. `quorum` is empty/`any` (first decision, unchanged), `all` (stored as the voter count) or an integer up to the voter count (else `step.approval.quorum-invalid`). Each person votes once (`votes.<uid>`, `already-voted`); `tallyApprovalVotes` closes with the first outcome at the quorum, or with the most voted other outcome once the quorum is unreachable. A non-closing vote returns `voted` and does not resume the run; the closing one resumes with the `votes` list in the outputs. `KERNEL_VERSION` 2.125.0.
+
+#### [9.251.0] — 2026-11-13
+
+- feat(workflow): webhook replay protection, optional per webhook (`WebhookProtection`). `deliveryHeader`: a delivery id the caller sends; the first arrival creates `workflow_webhooks/{id}/webhook_deliveries/{sha256(id)}` with `create()`, a copy answers 200 `{ eventId, duplicate: true }` with the first event and does not publish again. The mark is created only after every refusal check, released if publishing fails, and expires after 24 h (TTL); a missing declared id is 400 `delivery-id-missing`.
+- feat(workflow): signed timestamp for HMAC webhooks. Stripe's `t=<s>,v1=<hex>` is recognized without configuration; `timestampHeader` covers other senders. The HMAC is computed over `<timestamp>.<rawBody>` and the timestamp must be within 300 s.
+- feat(workflow): `manageWorkflowWebhook` takes `deliveryHeader`/`timestampHeader` on `issue` and a new `configure` action that changes only the protection, keeping the secret (`webhook.not-issued`, `webhook.timestamp-needs-hmac`). Rules: `webhook_deliveries` is server-only; TTL on `expiresAt`.
+
+#### [9.250.0] — 2026-11-13
+
+- feat(reports): report snapshot series. The `run-report` step takes `snapshot: true` and stores the result in `tenants/{id}/report_snapshots` — deepest-level groups (up to 500, `truncated`), totals, `count`, `complete`, `takenBy`, a `definition` fingerprint of what defines the number, and `expiresAt` (5-year TTL) — publishing `snapshotId`. Summary and matrix only (`snapshotRefusal`).
+- feat(reports): `dataset.kind: 'snapshot'` with `dataset.table` = the source report key reads the series. It is validated, filtered (in memory), aggregated and charted as a collection report over a synthetic collection (`snapshotSchemaScreen`, `snapshotReportView`): `takenAt`, the source dimensions (plain field dimensions inherit the field definition), the source measures and `count`. `ReportResult.series` carries count, first/last date, `definitionChanged` (warning `snapshot.definition-changed`) and `partial`. Capability `dataset.snapshot`; drill-down and `related` are off for series; packages cannot ship a series report (`issue.report.snapshot`).
+- feat(reports): access to a series is the SOURCE report's permissions plus the series' own (`reportAccessPermissions`); no source fails closed — `requireReportAccess` takes the report reader, and the MCP, list and command palette apply the same rule. `report_snapshots` is server-only in the rules and reserved; index `report` ASC + `takenAt` DESC, TTL on `expiresAt`.
+- feat(reports): the designer offers "Snapshots of …" as a source and designs over the synthetic schema; `useReportSchema` gives labels, cells and filters the right schema. `KERNEL_VERSION` 2.124.0.
+
+#### [9.249.0] — 2026-11-13
+
+- feat(marketplace): extension-declared integration credentials. New point `http.connection` (`HTTP_CONNECTION_EXTENSION_POINTS`, owner `core.automation`, metadata only); SDK builder `httpConnection({ key, name, description?, scheme, paramName?, hosts })`. Installing creates nothing — the secret and the trust in the domains stay with the organization.
+- feat(marketplace): new pendency `connection` (after `backend`), computed from `httpConnectionRequirementState`: `missing`, `scheme`, `hosts`, `no-secret`, `office-hosts` (`integrations.http.allowedHosts`), `ok`. A declared wildcard is covered only by a wildcard containing it. Only users who can read credentials (`integrations.manage` or `automation.manage`) get it; unknown is never "missing".
+- feat(automation): `HttpConnectionStore` — live credential list shared by Integration credentials, Extensions and the menu badge; `IHttpConnectionRepository.subscribe`. "Configure" on an extension hands the declaration to the store (`requestDraft`) and opens `tenant-settings:integrations` with the form filled; on an existing key it fixes the scheme and adds domains, never removes them.
+- feat(marketplace): `httpConnectionPackageIssues` in `validatePluginPackage` — declaration shape (same `validateHttpConnection`, minus the basic user), duplicates, kernel >= 2.123.0, a `request.connection` key used and not declared (only in packages targeting the point) and a fixed URL outside the domains declared for its credential. `KERNEL_VERSION` 2.123.0.
+
+#### [9.248.0] — 2026-11-13
+
+- feat(workflow): extension-declared steps ("connectors"). `workflow.step` now accepts `impl.kind: 'workflow' | 'script'` from third parties (`WORKFLOW_STEP_EXTENSION_POINTS`, registered on the front by `core.automation`); the SDK builder is `automationStep(metadata, { workflowId } | { scriptId })`. The body is a called workflow or a sandbox script of the same package — no third-party code on the server. Step id is `<pluginId>/<key>`; inputs and outputs are the body's (catalog entry reuses the `from-target-*` dynamic kinds with `sourceInputId: 'connectorTarget'` and `fixedTarget`, seeded by the editor; execution ignores the seeded value and always runs the package body).
+- feat(workflow): `services.extensionStep` resolves steps the core registry does not know from `InstalledExtensionCache.extensionSteps` (distinct `step.extension.inactive|missing|unknown-step` refusals); the body runs through the call-workflow executor waiting for the result, or the script executor. `getWorkflowStepCatalog` takes `tenantId` and adds the active extensions' steps; the front catalog store reloads per tenant.
+- feat(marketplace): `extensionStepIssues` — valid key, name, screen-catalog icon, body present, workflow body is `workflow.called` and does not pause (delay, approval, wait-for, paged loop), kernel >= 2.122.0. In package workflows, an own extension step must be declared and another extension's requires it in `dependencies` (`issue.step.extension-dependency`).
+- docs: the authoring guide and MCP no longer claim third-party steps that did not exist; they document `automationStep`. `automation-example` 1.4.0 ships a connector step. `KERNEL_VERSION` 2.122.0.
+
+#### [9.247.0] — 2026-11-13
+
+- feat(workflow): version comparison. `diffArtifactVersions` (`domain/services/artifactVersionDiff.ts`) compares a stored version with the current content by the artifact's content keys: top-level fields; steps by id at any depth — added, removed, moved (other parent, or other position among siblings kept under the same parent) and changed with the keys (`condition`, `onError`, each `configuration.<input>`); script source by added/removed lines, compiled output left out. `describeVersionChanges` renders it with a literal label table checked by `verify-messages`. "Compare with current" on workflow and script versions.
+
+#### [9.246.0] — 2026-11-13
+
+- feat(mcp): `draft_report` (read-only; requires `reports.manage` or `reports.personal` on the grant) through `draftReportForTenant`, now the single path shared with the `draftReport` callable; issues come back resolved, with `blocking`.
+- feat(mcp): `list_tasks` (open tasks assigned to the grant owner, via the inbox query and its index) and `complete_task` (writes) through `decideWorkflowTask`, extracted from `completeWorkflowTask` so both doors share the same order: continuation exists, transactional decision (assignee checked there), guarded annotation, resume through the clock door. Covered by `decideWorkflowTask.test.ts`.
+
+#### [9.245.0] — 2026-11-13
+
+- feat(workflow/webhook): HMAC-SHA256 signature as an alternative to the bearer token (`scheme: 'hmac'`, header chosen at issue, default `x-signature-256`). The secret (32 bytes, hex) is stored in the clear in `workflow_webhooks/{id}` — verifying needs the key — where no client reads. `authenticateWebhook` signs the RAW body and compares in constant time, accepting hex or base64 with or without `sha256=`. Credential documents without `scheme` are the existing tokens.
+- fix(workflow/webhook): the body ceiling also checks the received raw body — a chunked request carries no `Content-Length` and slipped past it.
+
+#### [9.244.0] — 2026-11-12
+
+- feat(reports): exact totals from the database when the scan stops short. `runWorkflowQuery` reports `pushdown` when every filter went to Firestore (no memory predicate, by-id read, restricted reader or paging); `exactTotalsPlan` accepts the report only when Firestore yields the same number — no `includeWhen`/`related`/`scanLimit`, each measure a `count` or a `sum`/`avg` of a numeric field on the document itself (no hop, not derived), no measure filter, `distinct`, `min` or `max`. `IWorkflowQueryRepository.aggregateByEquality` (`AggregateField.count/sum/average`); `withExactTotals` replaces the totals and recomputes computed measures; groups stay partial. `ReportResult.totalsExact`, the `run-report` step output `totalExact`, and a partial banner that says the total counts every record. Only when the scan is partial: in-memory `sum` accepts numeric strings and Firestore does not, so a complete report never changes number.
+
+#### [9.243.0] — 2026-11-12
+
+- feat(reports): `dataset.related: [{ table, via, mode: 'with' | 'without', where?, includeWhen? }]` keeps only the records that have — or have no — records of another collection pointing to them (AND across entries). Not a join: nothing of the related record becomes a column. `via` must be the related collection's reference to `dataset.table` (`related.via.not-reference` otherwise). Executed in `runReportQuery` after `includeWhen`: one scan per entry through `runWorkflowQuery` (where pushed down, record visibility applied), `includeWhen` over the related rows via the extracted `filterRowsByExpression`, `keepByRelated` on the referenced ids (multi references count each item). A related scan that hits the ceiling marks the result partial.
+- feat(reports): the related collection and its path hops join `reportSourceCollections`, so its `.read` is required. New capability `dataset.related` (an older kernel refuses by name); taught to the AI draft grammar; designer section "Related records". `KERNEL_VERSION` 2.121.0.
+
+#### [9.242.0] — 2026-11-12
+
+- feat(reports): personal reports in `tenants/{id}/personalReports` (`PERSONAL_REPORTS_COLLECTION`, generated ids, `ownerId`), gated by the new `reports.personal` permission. Rules: only the author reads and deletes (not even the tenant owner); create/update need the permission and keep `ownerId`; deleting one's own does not. A separate collection, not a visibility field on `reports`: rules do not filter, and the report list reads the whole collection. Name reserved in `firestore.rules` and `screenEntity.ts`.
+- feat(reports): `IPersonalReportRepository`; the report store merges both lists (organization report wins a key collision) and routes update/delete/run by id; `runReport({ personal: true })` reads the personal collection and answers `not-found` for another member's report. Raw-spec preview and `draftReport` accept `reports.manage` or `reports.personal`. Share: one batch creates `reports/<key>` and deletes the personal one.
+- feat(reports): personal reports stay out of automations — the run-report picker filters them, the server reader never sees them, and "Subscribe" is hidden.
+- feat(mcp): `office/reports` lists the grant owner's personal reports (`personal: true`); fix(mcp): `run_report` resolves by key first, then doc id — it read by doc id only, so an extension-installed report (id ≠ key) was listed and then "not found".
+
+#### [9.241.0] — 2026-11-12
+
+- feat(reports/draft): the draft grammar is derived — `reportDraftGrammar.ts` (shared domain) holds one line per `REPORT_CAPABILITIES` token in `REPORT_DRAFT_TEACHING`, values read from the constants the executor uses; `null` is a decision (export, drill-down), and a capability without one fails `reportDraftGrammar.test.ts`. The draft now knows `includeWhen`, computed dimensions, buckets, Top N and others, distinct and filtered and computed measures, highlights and prompts (period, default, required).
+- feat(reports/draft): fields reach the model as `key "Label":type`, and list options come from the field or from its `lookupCollection` (read by the handler, up to `MAX_DRAFT_LOOKUP_COLLECTIONS`).
+- feat(reports/draft): a refused draft gets one retry — the model receives its previous answer and the reasons as source-language text (`agentText`); a worse second answer never replaces the first.
+
+#### [9.240.1] — 2026-11-12
+
+- fix(reports/draft): the draft prompt now states that every report needs a measure (a list uses `count`) and teaches `dataset.where`; select fields reach the model as `key:select[key=Label|…]` so a filter compares the stored key. A draft that still comes back measureless gets a `count` measure instead of failing on `dataset.no-measure`.
+- fix(reports/draft): a draft path the screen does not declare is blocking (`@core.reports/draft.unknown-field`). The shared validator stays lenient on undeclared paths — extension data is legitimate there — but the model only saw declared fields, so an undeclared one is invented.
+- feat(reports/draft): `draftReport` accepts `{ probe: true }` and answers `{ available, reason? }` without calling the model. The designer disables "Propose with AI" when no default AI connection exists and links `ai.manage` holders to `tenant-settings:ai`.
+
+#### [9.240.0] — 2026-11-12
+
+- feat(workflow): `Loop` over a paged query (`loop.query: { spec, pageSize }`). Each page runs the body per record; when more remain, the run suspends with `{ stepId, cursor, page, processed }` on the resume clock entry and the next tick resumes INTO the loop from the cursor. Pages follow the document id (the query's `orderBy` is ignored), the output is `processed`/`pages` rather than the collected body outputs, and it only runs where a run can suspend — top level of an event, schedule or date run (`run.loop.paged-cannot-wait` elsewhere). Breaks the `QUERY_MAX_RESULTS` ceiling without breaking the per-run time budget.
+- feat(marketplace): `pagedLoopIssues` refuses `loop.query` nested in a branch, in a workflow a package action runs, or in a package whose kernel range admits < 2.120.0 — where the query is ignored and the loop ends over an empty `source`. `KERNEL_VERSION` 2.120.0.
+
+#### [9.239.1] — 2026-11-12
+
+- fix(workflow): a run resumed by a decision or an event (`ResumeClockEntry.decided`) now appends the suspended step's real outputs to the history (`run.resume.step-outputs`). Before, the history only had the outputs written at suspension — the timeout defaults (`timedOut: true`, the expiry outcome) —, which read as "the deadline passed" for a wait that ended with the event. Found by the end-to-end run on microteia-dev. pt-BR locale package 1.191.0.
+
+#### [9.239.0] — 2026-11-12
+
+- feat(reports): `buildReportTable` (shared `reportTable.ts`, with `columnLabel`, `shownMeasures`, `rowDimensions`, `groupDimensions` moved from the presentation layer) builds the file table from a `ReportTableText`; the screen's export now uses it too.
+- feat(functions): `reportFileText` resolves group keys and cells as the organization reads them on the server (option and office-list labels, referenced record titles, buckets, "Others", empty; numbers raw or formatted in the office locale) from the record-search sources. `reportTableToPdf` renders the table through `blocksToPdf`.
+- feat(workflow): `run-report` gains `file` (`xlsx` | `pdf` | `csv`) — written to Downloads with the automation retention and visibility — and the outputs `table`, `fileId`, `fileName`, `fileUrl`. Package validation requires `REPORT_FILE_SINCE_KERNEL` for `file`. `KERNEL_VERSION` 2.119.0.
+- feat(reports/ui): the subscription can add the file; the notice then names it and links to Downloads (no e-mail attachment). pt-BR locale package 1.190.0.
+
+#### [9.238.0] — 2026-11-12
+
+- refactor(workflow): `ai-classify` and `ai-extract` (unreleased, 9.234.0) are removed. `ai-extract-parameters` gains `fields` — fields declared on the step (`aiExtractFields`: `key: description`, one per line; a trailing `[a|b|c]` makes it a closed-list `select`, checked by the existing extractor) as an alternative to `targetWorkflowId` (now not catalog-required; the step refuses both or neither) — and the output `matched` (per closed-list field). Package validation requires `AI_EXTRACT_FIELDS_SINCE_KERNEL` for `fields`. `KERNEL_VERSION` 2.118.0. pt-BR locale package 1.189.0.
+
+#### [9.237.0] — 2026-11-12
+
+- feat(reports): `draftReport` callable (`reports.manage`) — `draftReportSpec` sends the organization's screens (`schemaForReportDraft`: fields, types, references) and a spec grammar built from the contract constants to the default AI connection, and returns `{ title, spec, issues }` validated by `validateReportSpec`. Nothing is written. Added to `deploy:reports`.
+- feat(ui): "Describe the report" box on the report designer; the proposal is applied through `draftFromSpec` (shared with opening a stored report) only when no issue blocks it. pt-BR locale package 1.188.0.
+
+#### [9.236.0] — 2026-11-12
+
+- feat(scripts): script versioning through the same path as workflows — `versionArtifactOnWrite` (generalized from `versionWorkflowOnWrite`) with `SCRIPT_VERSION_CONTENT_KEYS`, trigger `versionScript` (`scripts/{id}/versions/{n}`, added to `deploy:workflow`), origin marked by `FirebaseScriptRepository` (shared `withContentOrigin`) and by the installer (`scriptInputFromTemplate`). Resumed executions are NOT pinned to a script version (late binding, warning only). `ScriptModuleTemplate` omits `contentOrigin`.
+- feat(rules/ui): script versions readable by members, never client-written; "Versions" section on the script page (loaded when opened) with origin and restore. `IWorkflowVersionRepository.listVersions` takes the artifact kind. pt-BR locale package 1.187.0.
+
+#### [9.235.0] — 2026-11-12
+
+- feat(workflow): server-side versioning — `versionWorkflowDefinition` (`onDocumentWritten` on definitions, `versionWorkflowOnWrite`) stores an immutable `workflow_definitions/{id}/versions/{n}` on every content change (`WORKFLOW_VERSION_CONTENT_KEYS`, compared with `canonicalJson`; enabling is not content) and writes `version: n` = previous + 1, saving the previous version too when missing. Added to `deploy:workflow`.
+- feat(workflow): resumed executions are pinned — `ResumeClockEntry.definitionVersion`; `resumeWorkflowExecution` overlays that version's content on the current state (`pinnedDefinition`) and logs `run.resume.pinned`. Scripts and called workflows stay late-bound by design; the resume logs `run.resume.script-changed` / `run.resume.workflow-changed` for those used by the remaining enabled steps and changed after the run started.
+- feat(workflow): each version records its origin — `contentOrigin` on the definition (`WorkflowContentOrigin`: `edit`, or `extension` with `pluginId` and `sourceRev`), set by the front repository (`withContentOrigin`, edit by default) and by the installer; the two-pass extension update is coalesced into ONE version (`sameInstallation`); numbering continues after the highest stored version, so a reinstall with the same id never reuses version 1. `WorkflowModuleTemplate` omits `contentOrigin`.
+- feat(rules/ui): versions are readable by members and never client-written (`rules-tests/workflowVersions.test.ts`); "Versions" tab with restore (writes the old content back, producing a new version). pt-BR locale package 1.186.0.
+
+#### [9.234.0] — 2026-11-12
+
+- feat(workflow): generic AI steps in `core.ai.steps` — `ai-generate` (`prompt`, `instructions` as system prompt, `text` capped at `maxCharacters` with `truncated`), `ai-classify` (closed `categories` list; `matchAiCategory` returns the listed spelling or no match — `matched: false`, never a new category) and `ai-extract` (`fields` as `key: description`, through the existing `extractParameterValues`; `values.<key>` as text and `filled`). Shared helpers in `domain/schema/aiSteps.ts`.
+- feat(package): the three steps join `STEP_DEFINITION_SINCE_KERNEL` with `AI_DATA_STEPS_SINCE_KERNEL`. `KERNEL_VERSION` 2.117.0. pt-BR locale package 1.185.0.
+
+#### [9.233.0] — 2026-11-12
+
+- feat(workflow): `webhook.received` trigger — payload shaped by the workflow's `parameters`, like `workflow.called` (`isParameterRootedEvent` now drives the editor, conditions, hydration and parameter defaults for both).
+- feat(functions): `workflowWebhook` (`onRequest`, `POST /<tenantId>/<workflowId>`, token in `Authorization: Bearer` or `X-Microteia-Token`, body ≤ `WEBHOOK_MAX_BODY_BYTES`). `receiveWebhook` checks the token first (401 also for unknown workflows), then 409 / 400 / 422 (missing required parameters), and publishes a targeted event, answering 202 with its id. `manageWorkflowWebhook` callable (`automation.manage`) issues a 32-byte token shown once — only its SHA-256 is stored, compared in constant time — or revokes it. Both added to `deploy:workflow`.
+- feat(rules): `tenants/{t}/workflow_webhooks` is neither readable nor writable by any client; reserved collection.
+- feat(ui/package): webhook panel on the workflow screen (generate / revoke, address and token shown once); package validation requires `WORKFLOW_WEBHOOK_SINCE_KERNEL`. `KERNEL_VERSION` 2.116.0. pt-BR locale package 1.184.0.
+
+#### [9.232.0] — 2026-11-12
+
+- feat(reports): XLSX export — `reportResultToXlsx` (shared domain, no dependency: stored ZIP, inline strings, numeric cells, bold header and total) renders the same `ReportCsvTable` as the CSV. Numeric text with a leading zero stays text.
+- feat(reports): `presentation.export` gains `xlsx`; absent offers every format, `false` hides that button (`pdf` is the browser print). `fileName` is now honoured as the base name (`reportFileName` appends day and extension). Capabilities `export.xlsx` and `export.filename` are executed.
+- refactor(ui): `useReportExport(spec, result, title)(format)`; `useReportCsv` remains as the CSV shortcut. `KERNEL_VERSION` 2.115.0. pt-BR locale package 1.183.0.
+
+#### [9.231.0] — 2026-11-12
+
+- feat(reports): `dimensions[].expression` — a grouping calculated per record in the `includeWhen` language. `materializeReportDimensions` evaluates it once per row after the row filter and stores it in `REPORT_DIMENSION_SLOT`; a failing expression refuses the report (`@core.reports/dimension.expression.failed`). Its paths join `reportPaths` (hydration and RBAC); `path` is not read. Records leaving the result go through `withoutComputedDimensions`.
+- feat(reports): `dimensions[].buckets` (`ReportBucket { key, label?, lt? }`) — numeric bands over the dimension value (`reportBucketOf`), kept in declared order; non-numbers go to the empty group. Invalid bands are refused (`dimension.buckets.invalid`); bands with a granularity warn.
+- feat(reports): capabilities `dataset.dimension.expression` (refusing) and `dimension.buckets` (warning). Group labels sent by the server now go through `useLabel`, so a band label may be a message reference.
+- feat(ui): report designer — "Calculated grouping" (name + expression) and per-dimension "Bands (limits)" (`bucketsFromLimits`). `KERNEL_VERSION` 2.114.0. pt-BR locale package 1.182.0.
+
+#### [9.230.0] — 2026-11-12
+
+- feat(workflow): `wait-for` step — suspends until the next record event (`eventName`, `.saved`/`.deleted`) of `recordId`, optionally only when the `until` expression holds against the arriving record, or until `timeoutInDays` (default 30, max 365). Outputs `matched`, `timedOut`, `record`, `eventId`, `arrivedAt`. It is a pausing step (`PAUSING_STEP_DEFINITION_IDS`) and checks `context.canSuspend` first.
+- feat(workflow/clock): `WorkflowResult.suspend.wait`, `WorkflowSuspension.wait` and `ResumeClockEntry.wait`; the clock document carries `waitKey` (`workflowWaitKey`) and the repository gains `waitingFor(tenantId, eventName, recordId, limit)`.
+- feat(functions): `onWorkflowEventCreated` calls `resumeWaitsForEvent` after the event's automations, isolated from them: matching waits are annotated through `annotateResume` (first writer wins against a concurrent event or the deadline) and resumed through the clock's `resume`. The event that created a wait never ends it; an `until` that throws never matches.
+- feat(ui/package): `record-event` input picker (record events from the event catalogue); package validation requires `WORKFLOW_WAIT_FOR_SINCE_KERNEL` for `wait-for`. `KERNEL_VERSION` 2.113.0. pt-BR locale package 1.181.0.
+
+#### [9.229.0] — 2026-11-12
+
+- feat(widget): `metric` can bind to a report (`report`, `measure?`, `prompts?`, `bind?`, `compare?: 'previous-period'`), rendered by the new `ReportMetric`: the report's total for the measure through `runReport`, and — for a current period answer — the change against `previousReportPeriod` (this-month → last-month, …).
+- feat(widget): `report` node gains `view` (`full` | `chart` | `table`; the compact views drop header and prompt bar), `prompts` (fixed answers) and `bind`. `ReportView` accepts the same props; prompts answered from outside leave its own bar.
+- feat(widget): new `filters` node — a dashboard filter bar (`WidgetFilters`, `widgetFilterContext`) whose answers reach a report or metric only through its `bind`. Precedence (`resolveWidgetAnswers`): bar, then fixed `prompts`, then the report default; an empty bar answer is sent as `null` (no restriction).
+- feat(package): `packageWidgetDataIssues` refuses a widget contribution using any data binding (`widgetDataFeatures`) in a package that admits a kernel older than `WIDGET_DATA_SINCE_KERNEL` — an older kernel drops the unknown node, and a `filters` bar would take the whole dashboard with it. `KERNEL_VERSION` 2.112.0. pt-BR locale package 1.180.0.
+
+#### [9.228.0] — 2026-11-12
+
+- feat(workflow): `run-report` step — runs a stored report by key (or document id) through `runReportQuery`, answering its prompts with `prompts` (object) and `param.<key>` (wins; empty means unanswered, so the report default applies). Publishes `total`, `totals`, `count`, `groups`, `rows` (deepest level, raw keys, capped at `RUN_REPORT_MAX_ROWS`), `rowsTruncated`, `complete`, `scanned`, `name` and `link` (`rep:<key>`). A report that cannot run fails the step. New `IReportDefinitionReader` / `FirestoreReportDefinitionReader`, injected as `RegisterStepsDeps.reportReader`.
+- feat(catalog): input picker `report` and dynamic inputs `from-target-report-prompts` (`reportPromptParameters`: one parameter per prompt, period prompts as a closed select). The step editor offers the report list and one field per filter.
+- feat(reports): **Subscribe** on the report screen (`automation.manage`) writes a plain automation via `buildReportSubscription`: `schedule` → `run-report` → `notify` (in-app + email, `link: rep:<key>`), with an optional alert `Condition` on `output.report.totals.<measure>` (`alertableMeasures`). Messages `@core.reports/subscribe.*`.
+- feat(package): `STEP_DEFINITION_SINCE_KERNEL` in `workflowIntegrity.ts` refuses a package using `run-report` that admits a kernel older than `WORKFLOW_RUN_REPORT_SINCE_KERNEL`. `KERNEL_VERSION` 2.111.0. pt-BR locale package 1.179.0.
+
+#### [9.227.0] — 2026-11-11
+
+- feat(workflow): `approval` step — resolves assignees (members, a path, everyone with a permission), creates a `workflow_tasks` document with a deterministic id, notifies them (category `core.automation/task`) and suspends with `suspend: { resumeAt: <deadline>, taskId }`. It checks `context.canSuspend` before creating anything. `WorkflowResult.suspend.taskId`, `ResumeClockEntry.taskId/decided`, `WorkflowContext.stepId/canSuspend`.
+- feat(functions): `completeWorkflowTask` callable — checks the resume entry still exists, records the decision in a transaction (open, assignee, valid outcome), writes the outcome into the entry with the new transactional `annotateResume` (never recreating an entry the clock already claimed) and resumes through the clock's own `resume`. A deadline reached without a decision expires the task (`expireTask`). Added to `deploy:workflow`.
+- feat(ui): "My tasks" page (`workflow-tasks`) for every member; `firestore.rules` lets the assignee and `automation.manage` read `workflow_tasks`, nobody write it; composite index `assigneeIds` CONTAINS + `status` + `createdAt` DESC; `workflow_tasks` is a reserved collection.
+- feat(workflow/package): `approval` is a pausing step (same top-level / not-in-action rules as `delay`), gated on `WORKFLOW_APPROVAL_SINCE_KERNEL`. `KERNEL_VERSION` 2.110.0.
+
+#### [9.226.0] — 2026-11-11
+
+- feat(reports): drill-down — `runReport` accepts `drill: { keys, column? }` and returns the records behind a group or pivot cell through the same pipeline (filters, prompts, per-record visibility), computed by the pure `drillReportRows` with the aggregator's own tree, order and limit, so a Top N "Others" drills into exactly what it gathered. `presentation.drillDown` is now executed and on by default; `enabled: false` makes the server refuse the drill (`@core.reports/drill.disabled`). `KERNEL_VERSION` 2.109.0.
+- feat(ui/reports): `ReportDrill` panel; `ReportTable` and `ReportMatrix` take an optional `onDrill`, wired by `ReportView`.
+
+#### [9.225.0] — 2026-11-11
+
+- feat(workflow): `Switch` control node (`switch: { cases, otherwise }`) — the first case whose condition holds runs, `otherwise` when none does; traversed by `stepTree`, `workflowReturn`, `actionReturn`, the agent summary and the package integrity check, and part of `CONTROL_STEP_TYPES`.
+- feat(workflow): per-step `onError: { retries, action }` — in-run retries with 1s/2s/3s backoff bounded by `deadlineAt`, and `continue` publishing `{ failed, error }` as the step output. A thrown executor error and a returned failure are now the same outcome (`@core.automation/run.step.threw`).
+- feat(workflow): `changeType` / `changedFields` on a `.saved` trigger, evaluated by `matchesChangeFilter` at admission; a filtered-out run is `SUCCESS` with `skipped: 'change'`.
+- feat(functions): `rerunWorkflowExecution` callable (`automation.manage`) republishes a finished execution's event with the workflow as its only target. Added to `deploy:workflow`.
+- feat(workflow/package): `flowControlKernelIssues` refuses a package using `changeType`, `Switch` or `onError` whose `kernel` range starts below 2.108.0 — an older kernel ignores them instead of refusing. `KERNEL_VERSION` 2.108.0.
+
+#### [9.224.0] — 2026-11-11
+
+- feat(reports): Top N — `dimension.sort.by: <measure key>` orders a level by that measure, and `dimension.others` gathers what `limit` dropped into one `REPORT_OTHERS_KEY` group, keeping the result complete (also on matrix columns). New capability tokens `dimension.sort.measure` and `dimension.others`; `sort.by: 'label'` stays reserved.
+- feat(reports): prompts — `required` is enforced by the server (`@core.reports/prompt.required.missing`), `default` applies when the prompt key is not sent, and `control: 'period'` turns a relative period (`REPORT_PERIODS`) into a day range in the organization's time zone. Tokens `presentation.prompt.required`, `.default` and `.period` are now executed.
+- feat(reports): `presentation.highlight` — conditional tone per measure (`positive | warning | negative`), drawn from theme tokens.
+- feat(reports/design): the designer exposes computed measures, distinct count, number format, sort/Top N/Others, grand total, empty cell, scan limit, own permission, highlight and prompt attributes, and now preserves the spec properties it does not edit (`presentation.fields/drillDown/export`, `access.requires`, `schedule`, `dataset.kind`, tabular `orderBy`/`limit`) instead of dropping them on save.
+- feat(reports/kernel): `KERNEL_VERSION` 2.107.0 — the report spec gained properties an installed package can declare (`dimension.others`, `sort.by: <measure>`, `presentation.highlight`, `prompts[].control: 'period'`).
+- feat(ui/chart): `BarChart.horizontal`, `TimeSeriesChart.filled`/`stacked` and `DonutChart.solid` in the curated host API; report charts draw `bar` horizontal, `column` vertical, `area` filled and `pie` solid instead of aliasing each pair.
+- fix(sdk/guide): the authoring guide said `schedule` refuses a report (it warns) and that `emptyCell` defaults to blank (it shows the computed value); both now match the code.
+- docs(architecture): removed references to `registerSteps.ts` and `StepEditorModal`, which no longer exist, and the hard-coded step and entity counts.
+
+#### [9.223.1] — 2026-11-11
+
+- fix(storage.rules): record attachments failed with `storage/unauthorized` for every account except `SYSTEM`, owners included. Cloud Storage rules may read at most two distinct Firestore documents per evaluation, and the owner check had grown to three (`users`, `tenants/{id}`, `members/{uid}`). The emulator does not enforce the cap, so the rules suite passed. Rules now answer from the member document first (its `permissions` carry the owner's `*`), read `users/{uid}` only when the member does not answer, and ask once for each document that may be missing, because repeated lookups of a missing document are not cached. `tenants/{id}.ownerId` is no longer read by the Storage rules.
+- fix(storage.rules): the same cap had been refusing every client-side file delete, so deleting a document left its file behind in the bucket. The client ignores that refusal. Members and owners now delete files on screens without `editWindow` or `memberVisibility`, and supervisors also delete them under `memberVisibility`.
+- fix(documents): the upload error is logged instead of swallowed, and a rules denial reaches the screen as `@core.ui/documents.upload-denied`.
+- Still refused by the budget, unchanged from before: reading a file under `memberVisibility` when the member is only named in the record, deleting a file under `editWindow`, and deleting a file as a `SYSTEM` account that is not a member. Download links with `token=` are unaffected.
+
+#### [9.223.0] — 2026-11-10
+
+- docs(readme): `microteia plugin-init` takes `--publisher` and `--prefix`, and asks for both with a
+  suggestion when there is a terminal. The command itself is the Console's (2.43.0, see
+  `CONSOLE-VERSIONS.md`); nothing in the platform package changed, and `KERNEL_VERSION` is unchanged.
 
 #### [9.222.0] — 2026-11-10
 

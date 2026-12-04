@@ -14,13 +14,91 @@
 > Semver on the TOOL's side: major when a command changes contract, minor when it gains a capability,
 > patch when what it writes changes without the package coming to depend on it.
 
-<!-- A new entry goes here, above the previous ones, in this format:
+<!-- Entries are written by `microteia release`, from the commits that touched the Console, in this format:
 
 #### [9.9.9] — YYYY-MM-DD
 
 - feat(command): what the command now does.
 - fix(command): what was broken, and what it did to whoever hit it.
 -->
+
+#### [2.49.2] — 2026-12-01
+
+- fix(console): a deploy batch refused only to confirm a new retry policy is answered in two commands — the functions the refusal names, with --force, and the rest without it — instead of one function at a time (#83)
+- fix(console): deploy records the kernel as deployed only when every function is running, and an unreadable function list is retried and said instead of silently refusing new retry triggers (#99)
+
+#### [2.49.1] — 2026-11-27
+
+- perf(deploy): deploy Cloud Functions in batches over a single build, instead of one firebase deploy per function (#42)
+
+#### [2.49.0] — 2026-11-26
+
+- feat(mail): several installations share one inbound mail domain — MAIL_INBOUND_SUFFIX routes forwarded e-mail straight to its installation, and the installation's .env explains each setting (#34)
+
+#### [2.48.0] — 2026-11-23
+
+- feat(release): versions are decided at release time from Conventional Commits (#25)
+
+#### [2.47.1] — 2026-11-19
+
+- docs(installation): `MICROTEIA.md` gains "The product identity" — each `brand:` field and where it shows, the image rules (relative paths beside `microteia.yaml`, the first PNG as home-screen and notification icon), translation through `login.extensions`, what stays the platform's, why it is not an extension, and that link previews are cached by the apps that show them.
+
+#### [2.47.0] — 2026-11-19
+
+- feat(deploy): `brand.js` assigns to `globalThis`, not `window`, so the notification service worker can import it, and carries `appIcon` — the first PNG of `brand.icon`/`brand.logo`, the icon of the app outside the page (home-screen shortcut and notifications). In the page `globalThis` is `window`, so older kernels read it unchanged.
+- fix(pack): `carriesBrandStamp` ignores comment lines; the empty placeholder made the brand guard refuse every build.
+
+#### [2.46.0] — 2026-11-19
+
+- feat(deploy): `brand.url` in `microteia.yaml` — the public origin of an installation with its own domain. Link previews need the image at a full address; empty, the deploy uses `https://<project>.web.app`. Only an http(s) origin is accepted (a path would move the image away from where hosting serves it), and it is valid without `brand.name`.
+- fix(deploy): the stamp makes `og:image`/`twitter:image` absolute even without a brand, and points `apple-touch-icon` to the first PNG of `brand.icon`/`brand.logo`.
+
+#### [2.45.0] — 2026-11-18
+
+- feat(yaml): `brand:` block in `microteia.yaml` — `name`, `tagline`, `description`, `logo`, `icon` and `accent`, images relative to the file. The YAML subset reader moved to `shared/yaml.ts`, shared with the repository's `vite.config.ts`.
+- feat(deploy): stamps the installation identity in the same step as the Firebase config: `hosting/brand.js`, the images under `hosting/brand/` with a content hash in the name (the hosting caches images for a day), and the title, description, `og:*`/`twitter:*` tags and tab icon of `index.html` — always rewritten from the package's original, kept in `install/index.pristine.html`, so clearing the block brings the Microteia identity back. Checked before anything is written: a missing image, a wrong type, an image over 1 MB, an accent that is not `#rrggbb` or a block without `name` stop the deploy. Written even when empty, so a removed brand does not stay on the air.
+- feat(pack): refuses a built frontend that carries an installation brand.
+
+#### [2.44.0] — 2026-11-18
+
+- feat(examples): the Console ships `report-view-example` as authoring source — a report whose tab is drawn by a code view (`reports[].view`), reading the run of the tab through `useReportFrame()` and composing `ReportChart` and `ReportTable`.
+
+#### [2.43.6] — 2026-11-16
+
+- fix(console/deploy): the first install is detected by `kernel.deployed === null` (`isFirstDeploy`), not by `kernel.version`. `unpack` writes `version` before the first deploy, so the check never held and the first deploy of every new installation ran without `--force`: no Artifact Registry cleanup policy was set up, and every trigger declaring `retry: true` was refused in non-interactive mode, leaving `runAggregateBackfill`, `runRecordSearchJob` and the other retrying triggers out of the project.
+- fix(console/deploy, console/provision): "Functions successfully deployed but could not set up cleanup policy" is a success. The Firebase CLI exits non-zero after the function is up, and the Console counted it as a failure — retried it, failed it again the same way, and reported a deployed function as down. It is now one note at the end, naming the region and the `firebase functions:artifacts:setpolicy --location <region> --project <id> --force` command that settles it.
+
+#### [2.43.5] — 2026-11-15
+
+- docs(console/prerequisites): `mail-inbound` points to the forwarding guide at doc.microteia.com/forwarded-email and to the reference Cloudflare Email Worker in `integrations/cloudflare-email-worker`, and warns that Cloudflare runs a catch-all rule only on the zone's apex domain. It suggested `in.<your-domain>`, a subdomain, where the random mailbox addresses can never be routed; the request contract it spelled out now lives in the guide, next to the Worker that implements it.
+
+#### [2.43.4] — 2026-11-14
+
+- fix(console/provision): the installation-gate check reads an extension id passed through a `const` declared in the same file (`const PLUGIN_ID = '…'; forInstalledExtension(PLUGIN_ID, …)`), for `forInstalledExtension`, `forEachInstalledOffice`, `requireInstalledExtension` and the `forAnyInstalledExtension([...])` list. Only a string literal was read, so a correctly gated trigger was refused with "no installation gate" and its extension stayed "backend pending" (Pushes do Tribunal 2.0.0, `parsePushEmail`). An id that still cannot be read (imported from another file, a `let`, two `const`s with different values) is still refused, now with a message saying the gate is there and its id is unreadable.
+
+#### [2.43.3] — 2026-11-14
+
+- fix(console/provision): run `npm install` in `install/functions` before deploying any function, not only when an office function is queued. `unpack` keeps `functions/node_modules` as a cache, and `firebase` loads the whole `index.js` to analyse the codebase, so a kernel that gained a dependency (9.262.0: `imapflow`, `mailparser`) applied with `provision` alone failed every function with "Cannot find module". With dependencies up to date the install takes seconds.
+
+#### [2.43.2] — 2026-11-14
+
+- feat(kernel/manifest): optional prerequisite `mail-inbound` — how to put an inbound mail provider in front of a domain and set `MAIL_INBOUND_DOMAIN` / `MAIL_INBOUND_SECRET`, and the contract of the `mailInbound` endpoint (raw RFC 822 body, envelope recipient, timestamp and HMAC-SHA256 signature headers). Both parameters are optional; the parameter list check now expects them.
+
+#### [2.43.1] — 2026-11-13
+
+- feat(examples): the new first-party extension `com.microteia.assistant` (AI Assistant) travels to `extensions/examples/assistant/` as source, like every catalog extension — the first one whose `manifest.backend` declares a composite index.
+
+#### [2.43.0] — 2026-11-10
+
+- feat(plugin-init): with a terminal, asks the publisher and the prefix right after the namespace, each
+  with a short explanation, and records them in the seed `package.json` under `microteia.publisher` and
+  `microteia.prefix` — the keys `microteia-plugin create` reads. The publisher suggests the office name
+  (`project.name` in `microteia.yaml`); the prefix suggests the one `create` would (the namespace's last
+  segment when it fits, `com.acme` → `acme`); Enter accepts either. Until now both were asked by the first
+  `create`, so a value that never changes was chosen by whoever ran the first extension — often an agent.
+- feat(plugin-init): `--publisher <name>` and `--prefix <acme>` answer without a terminal; an invalid
+  prefix is refused before anything is written. Without a terminal and without the flags, both are left
+  out and `create` asks for them once, as before. `--force` reuses the three values already recorded.
 
 #### [2.42.0] — 2026-11-08
 
